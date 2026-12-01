@@ -369,7 +369,7 @@ tabulate_effects(
 | Hazard ratios (95% CI) for the value against the reference value, the other predictors at their reference values. —: not in the model. |  |  |  |  |  |
 
 Table 2. Hazard ratios (95% CI) pooled over five imputed datasets
-{#tinytable_j74rimrm2vl5hxssublw .table .tinytable
+{#tinytable_otcnjpe7nlm6k37tizu8 .table .tinytable
 style="width: auto; margin-left: auto; margin-right: auto;"
 quarto-disable-processing="true"}
 

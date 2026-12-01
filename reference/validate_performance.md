@@ -588,7 +588,7 @@ validation
 #> Reference    Base
 #> Validation   bootstrap, 3 resamples, seed 20250201
 #> Intervals    95% ABCLOC
-#> Run time     0.6 seconds
+#> Run time     1.3 seconds
 #> 
 #> Models (fitting data)
 #>  model class     n events non-events parameters   EPP
@@ -660,7 +660,7 @@ validate_performance(
 #> Calibration  lowess smoother, span 0.67
 #> Validation   bootstrap, 3 resamples in each imputed dataset, seed 20250201
 #> Intervals    95% ABCLOC
-#> Run time     2.6 seconds
+#> Run time     3.4 seconds
 #> 
 #> Models (fitting data)
 #>  model class      n events non-events parameters   EPP

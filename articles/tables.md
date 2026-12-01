@@ -482,7 +482,7 @@ tabulate_performance(
 | IPA, index of prediction accuracy; ICI, integrated calibration index. |  |  |  |  |
 
 Table 2. Performance of the models at 5 years, corrected for optimism
-{#tinytable_leykqhd40tmmlvbbot5x .table .tinytable
+{#tinytable_u0rwxgpfpmreisj1l048 .table .tinytable
 style="width: auto; margin-left: auto; margin-right: auto;"
 quarto-disable-processing="true"}
 
