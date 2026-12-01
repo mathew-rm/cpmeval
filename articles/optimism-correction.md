@@ -102,7 +102,7 @@ validation
 #> Reference    Clinical
 #> Validation   bootstrap, 20 resamples, seed 2026
 #> Intervals    95% ABCLOC
-#> Run time     34.3 seconds
+#> Run time     27.5 seconds
 #> 
 #> Groups
 #>  group_var   group     n events censored  risk
