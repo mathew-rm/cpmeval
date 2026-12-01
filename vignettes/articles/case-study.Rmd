@@ -1,0 +1,626 @@
+---
+title: "Case study: does a polygenic risk score improve prediction?"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+This case study asks whether a polygenic risk score improves the prediction
+of a first cardiovascular event in `cvd`, and whether its effect changes
+with age.
+
+```{r}
+library(cpmeval)
+library(survival)
+library(rms)
+library(data.table)
+library(collapse)
+```
+
+## Cohort
+
+The data as a data.table, and the names of the variables and groups in
+words.
+
+```{r}
+cvd <- qDT(cvd)
+labels <- c(
+  age = "Age",
+  sex = "Sex",
+  smoking = "Smoking",
+  sbp = "Systolic blood pressure",
+  tc_hdl = "Total to HDL cholesterol ratio",
+  diabetes = "Diabetes",
+  bp_lowering = "Blood pressure-lowering medicine",
+  lipid_lowering = "Lipid-lowering medicine",
+  af = "Atrial fibrillation",
+  seifa = "IRSD quintile",
+  prs = "Polygenic risk score",
+  Overall = "Whole cohort"
+)
+```
+
+The predictors, with the outcome during follow-up.
+
+```{r}
+predictors <- c(
+  "age",
+  "sex",
+  "smoking",
+  "sbp",
+  "tc_hdl",
+  "diabetes",
+  "bp_lowering",
+  "lipid_lowering",
+  "af",
+  "seifa",
+  "prs"
+)
+described <- fselect(cvd, predictors)
+described[,
+  Outcome := factor(cvd$status, levels = 0:1, labels = c("No CVD", "CVD"))
+]
+```
+
+Table 1 describes the cohort by outcome.
+
+```{r}
+gtsummary::tbl_summary(
+  described,
+  by = Outcome,
+  label = as.list(labels[predictors]),
+  missing_text = "Missing"
+) |>
+  gtsummary::modify_caption(
+    "Table 1. Characteristics of the cohort by cardiovascular disease during follow-up"
+  )
+```
+
+## Missing values
+
+The missing values of each person.
+
+```{r, fig.height = 5}
+naniar::vis_miss(fselect(described, predictors))
+```
+
+The share missing of each predictor, by outcome.
+
+```{r, fig.height = 4}
+naniar::gg_miss_var(
+  described,
+  facet = Outcome,
+  show_pct = TRUE # percentages, not counts
+)
+```
+
+## Cumulative incidence
+
+The cumulative incidence of CVD, with death from another cause competing.
+
+```{r}
+cohort <- eval_survival(
+  data = cvd,
+  time = "time",
+  status = "cause", # 1 CVD, 2 death from another cause
+  tau = c(5, 8),
+  cause_labels = c("1" = "CVD", "2" = "Death from another cause"),
+  by = "sex"
+)
+```
+
+The incidence at 5 and 8 years.
+
+```{r}
+tabulate_survival(
+  x = cohort,
+  cause = "CVD",
+  time_unit = "years",
+  labels = labels
+)
+```
+
+The incidence curves, kept for saving.
+
+```{r}
+incidence <- plot_survival(
+  x = cohort,
+  cause = "CVD",
+  group = "sex",
+  overall = TRUE, # the whole cohort as well
+  labels = labels,
+  x_lab = "Years"
+)
+incidence
+```
+
+## Multiple imputation
+
+Five completed datasets from `Hmisc::aregImpute()`.
+
+```{r}
+set.seed(2027)
+imputed <- aregImpute(
+  ~ time +
+    status +
+    age +
+    sex +
+    smoking +
+    sbp +
+    tc_hdl +
+    diabetes +
+    bp_lowering +
+    lipid_lowering +
+    af +
+    seifa +
+    prs,
+  data = cvd,
+  n.impute = 5,
+  nk = 4,
+  pr = FALSE
+)
+```
+
+Imputations from `mice::mice()` go in the same `imputation` argument of
+every function below, with `data` the table given to mice.
+
+```{r}
+mice_data <- get_vars(cvd, c("time", "status", predictors))
+set.seed(2029)
+mice_imputed <- mice::mice(mice_data, m = 5, printFlag = FALSE)
+```
+
+## Models
+
+Each model is fitted on every completed dataset and pooled.
+
+```{r}
+clinical_formula <- Surv(time, status) ~ rcs(age, 4) +
+  sex +
+  smoking +
+  rcs(sbp, 4) +
+  rcs(tc_hdl, 4) +
+  diabetes +
+  bp_lowering +
+  lipid_lowering +
+  af +
+  seifa
+
+models <- list(
+  Clinical = fit.mult.impute(
+    clinical_formula,
+    coxph,
+    imputed,
+    data = cvd,
+    pr = FALSE,
+    fitargs = list(x = TRUE)
+  ),
+  "Clinical+PRS" = fit.mult.impute(
+    update(clinical_formula, . ~ . + prs),
+    coxph,
+    imputed,
+    data = cvd,
+    pr = FALSE,
+    fitargs = list(x = TRUE)
+  ),
+  "Clinical+PRS×age" = fit.mult.impute(
+    update(clinical_formula, . ~ . + prs + prs %ia% age),
+    coxph,
+    imputed,
+    data = cvd,
+    pr = FALSE,
+    fitargs = list(x = TRUE)
+  )
+)
+```
+
+## Proportional hazards
+
+The tests of proportional hazards of every term.
+
+```{r}
+ph <- eval_ph(model = models, data = cvd, imputation = imputed)
+```
+
+The tests of each model.
+
+```{r}
+tabulate_ph(x = ph, alpha = 0.05, labels = labels)
+```
+
+The scaled Schoenfeld residuals of the clinical model.
+
+```{r, fig.width = 10.5, fig.height = 11}
+plot_ph(
+  x = ph,
+  model = "Clinical",
+  imputation = 2, # residuals of dataset 2
+  p_digits = 2,
+  labels = labels,
+  facet_args = list(ncol = 3)
+)
+```
+
+Those of the model with the score.
+
+```{r, fig.width = 10.5, fig.height = 11}
+plot_ph(
+  x = ph,
+  model = "Clinical+PRS",
+  imputation = 2,
+  p_digits = 2,
+  labels = labels,
+  facet_args = list(ncol = 3)
+)
+```
+
+Those of the model with the score and its interaction with age.
+
+```{r, fig.width = 10.5, fig.height = 13}
+plot_ph(
+  x = ph,
+  model = "Clinical+PRS×age",
+  imputation = 2,
+  p_digits = 2,
+  labels = labels,
+  facet_args = list(ncol = 3)
+)
+```
+
+## Predictor effects
+
+The effect of each predictor, pooled over the completed datasets.
+
+```{r}
+effects <- eval_effects(model = models, data = cvd, imputation = imputed)
+```
+
+The hazard ratios between the quartiles of each continuous predictor and
+between the levels of each factor.
+
+```{r}
+tabulate_effects(
+  x = effects,
+  labels = labels,
+  title = "Table 2. Hazard ratios (95% CI) pooled over five imputed datasets"
+)
+```
+
+Each predictor's effect across its range.
+
+```{r, fig.width = 9, fig.height = 10}
+plot_effects(
+  x = effects,
+  labels = labels,
+  facet_args = list(ncol = 3, labeller = ggplot2::label_wrap_gen(width = 20))
+)
+```
+
+The effect of the score at three ages, from the interaction model.
+
+```{r}
+prs_by_age <- eval_effects(
+  model = models["Clinical+PRS×age"],
+  data = cvd,
+  imputation = imputed,
+  variables = "prs",
+  at = list(age = c(40, 55, 70)) # the effect of the score at each age
+)
+```
+
+Its hazard ratios.
+
+```{r}
+tabulate_effects(x = prs_by_age, labels = labels)
+```
+
+Its curves.
+
+```{r, fig.height = 4}
+plot_effects(x = prs_by_age, labels = labels)
+```
+
+## Predictor importance
+
+The tests of each predictor, pooled over the completed datasets.
+
+```{r}
+importance <- eval_anova(model = models, data = cvd, imputation = imputed)
+```
+
+The tests with their missing information.
+
+```{r}
+tabulate_anova(
+  x = importance,
+  statistic = c(
+    df = "{df}",
+    "p-value" = "{p.value}",
+    "Missing information" = "{missing_information}"
+  ),
+  labels = labels
+)
+```
+
+The predictors ranked by χ² minus its degrees of freedom.
+
+```{r, fig.height = 11}
+plot_anova(x = importance, labels = labels)
+```
+
+## Optimism-corrected performance and clinical utility
+
+The weight of the thresholds for the IWEC.
+
+```{r}
+weight <- beta_weight(interval = c(0.05, 0.10), mode = 0.08) # 95% in 5-10%
+```
+
+The models validated by bootstrap on every completed dataset.
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  imputation = imputed,
+  tau = 5,
+  metrics = c("core", "iwec"),
+  thresholds = seq(0, 0.15, by = 0.005), # decision curves
+  threshold_weight = weight,
+  reference = "Clinical",
+  added_value = TRUE, # fractions of new information
+  by = "sex",
+  B = 20, # bootstrap resamples on each completed dataset
+  seed = 2028,
+  show_progress = FALSE
+)
+```
+
+Table 3 gives each model's corrected performance and its difference from
+the clinical model.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "comparisons",
+  model = c("Clinical", "Clinical+PRS", "Clinical+PRS×age"), # the reference too
+  metrics = c(
+    "auc",
+    "harrell_c",
+    "oe",
+    "slope",
+    "ici",
+    "brier",
+    "ipa",
+    "r2_nag",
+    "r2_pm"
+  ),
+  group = "Overall",
+  estimate = c(
+    "Estimate (95% CI)" = "{model_estimate} ({model_conf.low} to {model_conf.high})"
+  ),
+  statistic = c(
+    "Difference (95% CI)" = "{estimate} ({conf.low} to {conf.high})"
+  ),
+  shape = term + model ~ statistic, # the models under each metric
+  labels = labels
+)
+```
+
+The fractions of new information each extended model adds.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "added_value",
+  group = "Overall",
+  labels = labels
+)
+```
+
+The AUC and IPA in the whole cohort and by sex.
+
+```{r, fig.width = 10, fig.height = 9}
+estimates <- plot_estimates(
+  x = validation,
+  metrics = c("auc", "ipa"),
+  group_layout = "rows", # each group in a row under each metric
+  labels = labels
+)
+estimates
+```
+
+The corrected calibration curves, kept for saving.
+
+```{r}
+calibration <- plot_calibration(
+  x = validation,
+  group = "Overall",
+  labels = labels
+) |>
+  add_distribution(outcome_labels = c(Event = "CVD", "Non-event" = "No CVD"))
+calibration
+```
+
+The corrected decision curves, kept for saving.
+
+```{r}
+decision_curves <- plot_dca(
+  x = validation,
+  group = "Overall",
+  per = 1000,
+  labels = labels
+)
+decision_curves
+```
+
+The net benefit and expected cost at 5% and 10%.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "dca",
+  group = "Overall",
+  thresholds = c(0.05, 0.10),
+  metrics = c(
+    "net_benefit",
+    "net_benefit_difference",
+    "incremental_test_tradeoff",
+    "expected_cost",
+    "expected_cost_difference"
+  ),
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  fmt = 1,
+  labels = labels
+)
+```
+
+The weighted expected cost, whose area is the IWEC.
+
+```{r, fig.width = 10, fig.height = 5.5, eval = rlang::is_installed("ggside")}
+plot_dca(
+  x = validation,
+  group = c("Overall", "sex"),
+  measure = "weighted_expected_cost",
+  per = 1000,
+  weight_panel = TRUE, # the weight above each panel
+  labels = labels,
+  facet_args = list(nrow = 1)
+)
+```
+
+The IWEC of each model and its difference from the clinical model.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "comparisons",
+  model = c("Clinical", "Clinical+PRS", "Clinical+PRS×age"),
+  metrics = "iwec",
+  estimate = c(Estimate = "{model_estimate}"),
+  statistic = c(Difference = "{estimate}"),
+  shape = group ~ statistic + model,
+  fmt = 4,
+  labels = labels
+)
+```
+
+## Reclassification
+
+The predicted risks of the pooled models in the completed datasets.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  imputation = imputed,
+  tau = 5,
+  metrics = "auc",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The outcome states in words.
+
+```{r}
+states <- c(
+  All = "All",
+  Event = "CVD",
+  "No event" = "No CVD",
+  Competing = "Death from another cause"
+)
+```
+
+The movements between the risk categories below 5%, 5% to 10% and 10% or
+more.
+
+```{r}
+reclassification <- eval_reclassification(
+  x = performance,
+  reference = "Clinical",
+  thresholds = c(0.05, 0.10),
+  category_labels = c("Low", "Intermediate", "High"),
+  data = cvd,
+  cr_status = "cause", # death from another cause competing
+  profile_vars = c("age", "prs")
+)
+```
+
+The reclassification matrices, with each cell's share of the outcome state.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = c("All", "Event", "No event"),
+  percent_of = "state",
+  margins = "both",
+  state_labels = states,
+  labels = labels
+)
+```
+
+The same matrices as heat maps.
+
+```{r, fig.width = 9, fig.height = 6}
+plot_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels
+)
+```
+
+The observed risk and profile of the people each model moves, kept for
+saving.
+
+```{r, fig.width = 11, fig.height = 11}
+movements <- plot_movements(
+  x = reclassification,
+  group = "Overall",
+  state_labels = states,
+  labels = labels
+)
+movements
+```
+
+## Saving the figures
+
+The figures saved at a width of 6.89 inches, one file each.
+
+```{r}
+figures <- list(
+  figure_1_incidence = incidence,
+  figure_2_calibration = calibration,
+  figure_3_decision_curves = decision_curves,
+  figure_4_reclassification = movements
+)
+folder <- file.path(tempdir(), "paper")
+dir.create(folder, showWarnings = FALSE)
+save_ggplot(
+  plots = figures,
+  directory = folder,
+  base_width = 6.89,
+  base_height = 4.5
+)
+```
+
+The files written.
+
+```{r}
+list.files(folder)
+```

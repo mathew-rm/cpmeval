@@ -1,0 +1,98 @@
+```{r, message = FALSE}
+library(cpmeval)
+library(survival)
+library(rms)
+library(data.table)
+library(collapse)
+```
+
+Five completed datasets from `Hmisc::aregImpute()`.
+
+```{r}
+cvd <- qDT(cvd)
+set.seed(2026)
+imputation <- aregImpute(
+  ~ time +
+    status +
+    age +
+    sex +
+    smoking +
+    sbp +
+    tc_hdl +
+    diabetes +
+    bp_lowering +
+    lipid_lowering +
+    af +
+    seifa +
+    prs,
+  data = cvd,
+  n.impute = 5, # five completed datasets
+  nk = 4,
+  pr = FALSE
+)
+```
+
+The formula of the clinical model.
+
+```{r}
+clinical_formula <- Surv(time, status) ~ rcs(age, 4) +
+  sex +
+  smoking +
+  rcs(sbp, 4) +
+  rcs(tc_hdl, 4) +
+  diabetes +
+  bp_lowering +
+  lipid_lowering +
+  af +
+  seifa
+```
+
+Each model fitted on every completed dataset and pooled.
+
+```{r}
+models <- list(
+  Clinical = fit.mult.impute(
+    clinical_formula,
+    coxph,
+    imputation,
+    data = cvd,
+    pr = FALSE,
+    fitargs = list(x = TRUE)
+  ),
+  "Clinical+PRS" = fit.mult.impute(
+    update(clinical_formula, . ~ . + prs),
+    coxph,
+    imputation,
+    data = cvd,
+    pr = FALSE,
+    fitargs = list(x = TRUE)
+  ),
+  "Clinical+PRS×age" = fit.mult.impute(
+    update(clinical_formula, . ~ . + prs + prs %ia% age),
+    coxph,
+    imputation,
+    data = cvd,
+    pr = FALSE,
+    fitargs = list(x = TRUE)
+  )
+)
+```
+
+The variables and groups in words.
+
+```{r}
+labels <- c(
+  age = "Age",
+  sex = "Sex",
+  smoking = "Smoking",
+  sbp = "Systolic blood pressure",
+  tc_hdl = "Total to HDL cholesterol ratio",
+  diabetes = "Diabetes",
+  bp_lowering = "Blood pressure-lowering medicine",
+  lipid_lowering = "Lipid-lowering medicine",
+  af = "Atrial fibrillation",
+  seifa = "IRSD quintile",
+  prs = "Polygenic risk score",
+  Overall = "Whole cohort"
+)
+```

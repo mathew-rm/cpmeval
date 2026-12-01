@@ -1,0 +1,172 @@
+---
+title: "Summarising predictor effects"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+`eval_effects()` gives each predictor's effect across its range, with the
+other predictors at their reference values, and the hazard or odds ratio
+between two values of each predictor. The reference value of a continuous
+predictor is its median and that of a factor its most frequent level.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Partial effects
+
+The effect of each predictor, with the others at their reference values.
+
+```{r}
+effects <- eval_effects(model = models, data = cvd)
+```
+
+Each predictor's effect across its range.
+
+```{r, fig.width = 9, fig.height = 10}
+plot_effects(
+  x = effects,
+  labels = labels,
+  facet_args = list(ncol = 3, labeller = ggplot2::label_wrap_gen(width = 20))
+)
+```
+
+Four predictors, with smoking drawn among the curves.
+
+```{r, fig.height = 6}
+plot_effects(
+  x = effects,
+  variables = c("age", "sbp", "smoking", "prs"),
+  sep_discrete = "no", # smoking among the curves
+  labels = labels,
+  facet_args = list(ncol = 2)
+)
+```
+
+One range for every panel, with styled curves and points.
+
+```{r, fig.height = 6}
+plot_effects(
+  x = effects,
+  variables = c("age", "sbp", "smoking", "prs"),
+  effect_limits = c(-3, 3), # one range for every panel
+  ci_args = list(alpha = 0.25),
+  curve_linewidth = 0.9,
+  point_args = list(size = 3, shape = 18),
+  labels = labels,
+  facet_args = list(ncol = 2)
+)
+```
+
+## Hazard ratios
+
+The upper against the lower quartile of each continuous predictor, and
+each level of a factor against its reference level.
+
+```{r}
+tabulate_effects(x = effects, labels = labels)
+```
+
+The same hazard ratios as a forest plot.
+
+```{r, fig.height = 9}
+plot_effects(x = effects, type = "summary", labels = labels)
+```
+
+## An effect that changes with another predictor
+
+With several values of a predictor in `at`, the effects of the others are
+estimated at each of them.
+
+```{r}
+prs_by_age <- eval_effects(
+  model = models["Clinical+PRS×age"],
+  data = cvd,
+  variables = "prs",
+  at = list(age = c(40, 55, 70)) # the effect of the score at each age
+)
+```
+
+The hazard ratios of the score at each age.
+
+```{r}
+tabulate_effects(x = prs_by_age, labels = labels)
+```
+
+Its curve at each age.
+
+```{r, fig.height = 4}
+plot_effects(x = prs_by_age, labels = labels)
+```
+
+Its hazard ratios as a forest plot.
+
+```{r, fig.height = 4}
+plot_effects(x = prs_by_age, type = "summary", labels = labels)
+```
+
+## Reference values and comparisons
+
+`at`, `contrasts` and `conf_level` set the reference person, the values
+compared and the intervals.
+
+```{r}
+custom <- eval_effects(
+  model = models,
+  data = cvd,
+  variables = c("age", "sbp", "smoking", "prs"),
+  at = list(age = 60, sex = "Male"), # a 60-year-old male
+  contrasts = list(age = c(50, 70), sbp = c(120, 160)), # values compared
+  n_points = 50, # points along each curve
+  conf_level = 0.90
+)
+```
+
+Their hazard ratios.
+
+```{r}
+tabulate_effects(
+  x = custom,
+  estimate = "{ratio} ({conf.low} to {conf.high})",
+  fmt = 2,
+  labels = labels
+)
+```
+
+## Predicted risks
+
+`scale = "risk"` gives the 5-year risk of a person with the reference
+values.
+
+```{r}
+risks <- eval_effects(
+  model = models,
+  data = cvd,
+  variables = c("age", "sbp", "prs"),
+  scale = "risk",
+  tau = 5
+)
+```
+
+The risk across each predictor.
+
+```{r}
+plot_effects(
+  x = risks,
+  labels = labels,
+  facet_args = list(labeller = ggplot2::label_wrap_gen(width = 20))
+)
+```

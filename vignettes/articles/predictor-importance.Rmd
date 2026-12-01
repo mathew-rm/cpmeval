@@ -1,0 +1,117 @@
+---
+title: "Testing predictors and their importance"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+`eval_anova()` tests each predictor with all its terms together, and its
+nonlinear and interaction terms on their own. χ² minus its degrees of
+freedom ranks the predictors by importance (Harrell 2015). Over multiply
+imputed datasets, the likelihood-ratio tests are pooled by the method of
+Chan and Meng (2022).
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Tests
+
+The likelihood-ratio tests of each predictor.
+
+```{r}
+importance <- eval_anova(model = models, data = cvd)
+```
+
+The tests with the models side by side.
+
+```{r}
+tabulate_anova(x = importance, labels = labels)
+```
+
+`test = "Chisq"` gives Wald tests, and `main_effect = TRUE` each predictor
+without its interactions as well.
+
+```{r}
+wald <- eval_anova(
+  model = models,
+  data = cvd,
+  test = "Chisq", # Wald tests
+  main_effect = TRUE
+)
+```
+
+The Wald tests.
+
+```{r}
+tabulate_anova(x = wald, labels = labels)
+```
+
+## Importance
+
+The predictors ranked by χ² minus its degrees of freedom.
+
+```{r, fig.height = 11}
+plot_anova(x = importance, labels = labels)
+```
+
+Each predictor's share of the model's χ².
+
+```{r, fig.height = 11}
+plot_anova(
+  x = importance,
+  statistic = "proportion_chisq", # share of the model's χ²
+  columns = c("forest", "chisq", "p.value"),
+  labels = labels
+)
+```
+
+Four predictors, their overall and nonlinear tests, in the order given.
+
+```{r, fig.height = 6}
+plot_anova(
+  x = importance,
+  factors = c("age", "sbp", "tc_hdl", "prs"),
+  tests = c("overall", "nonlinear"),
+  sort = "none", # in the order given
+  labels = labels
+)
+```
+
+The columns, decimals and styling set.
+
+```{r, fig.height = 11}
+plot_anova(
+  x = importance,
+  columns = c("forest", "chisq_minus_df", "df", "p.value"),
+  column_labels = c(factor = "Predictor", forest = "Importance"),
+  digits = 1,
+  p_digits = 3,
+  labels = labels,
+  wrap = 20,
+  stripe_colours = c("grey95", "white"),
+  point_args = list(size = 2.5),
+  x_lab = "χ² minus df"
+)
+```
+
+## References
+
+Chan KW, Meng XL (2022). Multiple improvements of multiple imputation
+likelihood ratio tests. *Statistica Sinica*, 32, 1489–1514.
+<https://doi.org/10.5705/ss.202019.0314>
+
+Harrell FE (2015). *Regression Modeling Strategies*, 2nd edition.
+Springer.

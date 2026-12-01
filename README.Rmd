@@ -1,0 +1,129 @@
+---
+output: github_document
+---
+
+<!-- README.md is generated from README.Rmd. Please edit that file -->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.path = "man/figures/README-",
+  fig.width = 7,
+  fig.height = 4.5,
+  dpi = 150,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+# cpmeval <img src="man/figures/logo.png" align="right" height="139" alt="" />
+
+<!-- badges: start -->
+[![R-CMD-check](https://github.com/mathew-rm/cpmeval/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/mathew-rm/cpmeval/actions/workflows/R-CMD-check.yaml)
+<!-- badges: end -->
+
+cpmeval evaluates clinical prediction models for time-to-event and binary outcomes in two domains. Predictive performance is assessed by discrimination, calibration and overall accuracy, and clinical utility by net benefit and expected cost. Estimates in both domains can be corrected for optimism, and the stability of individual predictions can be examined. A single model can be evaluated on its own, or several models together, with differences estimated against a reference model and reclassification across risk categories. Where required, the analysis extends to subgroups and to models fitted to multiply imputed data, with estimates pooled across the imputed datasets. Results are returned as tables, ggplot2 figures and data frames.
+
+Supported models are Cox regressions from `survival::coxph()` and
+`rms::cph()`, and logistic regressions from `glm()`, `rms::Glm()` and
+`rms::lrm()`.
+
+## Installation
+
+cpmeval is not on CRAN yet. Install the development version from GitHub:
+
+``` r
+# install.packages("pak")
+pak::pak("mathew-rm/cpmeval")
+```
+
+## Example
+
+```{r packages, message = FALSE}
+library(cpmeval)
+library(survival)
+library(rms)
+```
+
+Three Cox models of a first cardiovascular event, the last two with a
+polygenic risk score.
+
+```{r models}
+clinical <- coxph(
+  Surv(time, status) ~ rcs(age, 4) +
+    sex +
+    smoking +
+    rcs(sbp, 4) +
+    rcs(tc_hdl, 4) +
+    diabetes,
+  data = cvd,
+  x = TRUE
+)
+models <- list(
+  Clinical = clinical,
+  "Clinical+PRS" = update(clinical, . ~ . + prs),
+  "Clinical+PRS×age" = update(clinical, . ~ . + prs + prs %ia% age)
+)
+```
+
+Their 5-year performance and differences from the clinical model.
+
+```{r example, message = FALSE}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5, # 5-year risk
+  reference = "Clinical",
+  fitting_data = TRUE
+)
+tabulate_performance(x = performance)
+```
+
+Their calibration curves.
+
+```{r calibration, message = FALSE}
+plot_calibration(x = performance) |>
+  add_distribution() |>
+  add_metrics()
+```
+
+Logistic models of a binary outcome take the same functions.
+
+```{r binary-models}
+logistic <- glm(
+  cvd_5y ~ age + sex + smoking + sbp + tc_hdl + diabetes, # event within 5 years
+  family = binomial,
+  data = cvd,
+  x = TRUE
+)
+binary_models <- list(
+  Clinical = logistic,
+  "Clinical+PRS" = update(logistic, . ~ . + prs)
+)
+```
+
+Their performance.
+
+```{r binary, message = FALSE}
+eval_performance(
+  model = binary_models,
+  data = cvd,
+  reference = "Clinical",
+  fitting_data = TRUE
+) |>
+  tabulate_performance()
+```
+
+## Learn more
+
+`vignette("cpmeval")` runs the main steps, and the
+[articles](https://mathew-rm.github.io/cpmeval/articles/) cover each task
+and a complete case study.
+
+
+## Use of AI
+
+The author wrote the package’s functions and made all design and methodological decisions. Claude Opus 5.5 (Anthropic) helped write the tests, check that each method does what it claims against its original sources, and improve the documentation. The author reviewed all of this work and is responsible for the package.

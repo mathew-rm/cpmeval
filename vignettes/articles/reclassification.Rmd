@@ -1,0 +1,239 @@
+---
+title: "Reclassification"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Adding a predictor moves some people between risk categories. Whether
+those movements improve decisions depends on the observed risk of the
+people moved, compared with the threshold they crossed.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Risk categories
+
+The predicted risks of the models, in the whole cohort and by sex.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "auc",
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The movements between the risk categories, from the clinical model to
+each model with the score.
+
+```{r}
+reclassification <- eval_reclassification(
+  x = performance,
+  reference = "Clinical",
+  thresholds = c(0.05, 0.10), # below 5%, 5% to 10%, 10% or more
+  category_labels = c("Low", "Intermediate", "High"),
+  data = cvd,
+  cr_status = "cause", # death from another cause competing
+  profile_vars = c("age", "sex", "smoking", "prs") # who moves
+)
+```
+
+The outcome states in words.
+
+```{r}
+states <- c(
+  Event = "CVD",
+  "No event" = "No CVD",
+  Competing = "Death from another cause"
+)
+```
+
+## Reclassification tables
+
+The reclassification matrices by outcome.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels
+)
+```
+
+The matrix of everyone, with each cell's share of the whole.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = "All", # everyone, including those who died of another cause
+  percent_of = "state",
+  margins = "row", # row totals
+  state_labels = c(All = "Everyone"),
+  labels = labels
+)
+```
+
+The matrices as heat maps.
+
+```{r, fig.width = 8, fig.height = 4.5}
+plot_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels
+)
+```
+
+The heat maps by sex.
+
+```{r, fig.width = 8, fig.height = 7}
+plot_reclassification(
+  x = reclassification,
+  group = "sex",
+  state = c("Event", "No event"),
+  percent_of = "state", # shaded by the percentage of each outcome state
+  summary = FALSE, # without the summary line
+  text_size = 3.5,
+  state_labels = states,
+  labels = labels
+)
+```
+
+## Movements
+
+A movement improves decisions on average when its observed risk lies beyond
+the threshold it crossed.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  what = "movements",
+  group = "Overall",
+  model = "Clinical+PRS×age", # select one model
+  sections = "summary", # moved up, moved down and not moved
+  profile_vars = c("age", "prs"),
+  profile_stats = "median",
+  profile_fmt = 1,
+  state_labels = states,
+  labels = labels
+)
+```
+
+Every transition between categories, with the models under each.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  what = "movements",
+  group = "Overall",
+  model = "Clinical+PRS",
+  sections = "transitions", # every transition between categories
+  profile_vars = c("sex", "prs"),
+  state_labels = states,
+  profile_stats = "median",
+  labels = labels
+)
+```
+
+The observed risk and profile of each movement.
+
+```{r, fig.width = 11, fig.height = 11}
+plot_movements(
+  x = reclassification,
+  group = "Overall",
+  state_labels = states,
+  labels = labels
+)
+```
+
+The columns reordered, with shorter headers and styled rows.
+
+```{r, fig.width = 10, fig.height = 9}
+plot_movements(
+  x = reclassification,
+  group = "Overall",
+  columns = c("risk_table", "risk_forest", "profiles"),
+  sections = "transitions", # show only transitions, no summary section
+  profile_vars = c("age", "prs"),
+  profile_stats = "median",
+  column_labels = c(
+    "Age: median [Q1, Q3]" = "Age\nmedian [Q1, Q3]",
+    "Polygenic risk score: median [Q1, Q3]" = "PRS\nmedian [Q1, Q3]"
+  ),
+  x_limits = c(0, 30),
+  x_breaks = 10,
+  stripe_colours = c("grey95", "white"),
+  point_args = list(size = 2),
+  ci_args = list(linewidth = 0.5, end_width = 0.2),
+  state_labels = states,
+  labels = labels
+)
+```
+
+The movements by sex.
+
+```{r, fig.width = 11, fig.height = 9}
+plot_movements(
+  x = reclassification,
+  group = "sex",
+  group_layout = "rows", # a row per group under each movement
+  sections = "summary",
+  state_labels = states,
+  labels = labels
+)
+```
+
+## Alluvial plots
+
+The flows between the categories of the clinical model and the model with
+the score.
+
+```{r, fig.width = 9}
+plot_reclassification(
+  x = reclassification,
+  what = "alluvial",
+  model = "Clinical+PRS",
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels
+)
+```
+
+The flows through all three models, by sex.
+
+```{r, fig.width = 9}
+plot_reclassification(
+  x = reclassification,
+  what = "alluvial",
+  sequential = TRUE, # the three models in order, with flows between neighbours
+  group = "sex",
+  state = "All",
+  measure = "count",
+  bar_args = list(width = 0.25, alpha = 1, flow_alpha = 0.4),
+  state_labels = c(All = "Everyone"),
+  labels = labels
+)
+```

@@ -1,0 +1,172 @@
+---
+title: "Plotting the distribution of predicted risks"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+`plot_risk_distribution()` draws each model's predicted risks in people with
+and without the event as raincloud plots (Allen et al. 2021), and
+`plot_histbackback()` draws two models' risks as back-to-back histograms, as
+`Hmisc::histbackback()` draws them.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Raincloud plots
+
+The predicted risks of the models, in the whole cohort and by sex.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "auc",
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The outcome states at 5 years in words.
+
+```{r}
+states <- c(
+  All = "Everyone",
+  Event = "CVD",
+  "No event" = "No CVD",
+  Censored = "Censored"
+)
+```
+
+The risks by outcome state.
+
+```{r}
+plot_risk_distribution(
+  x = performance,
+  group = "Overall",
+  state_labels = states,
+  labels = labels,
+  theme = theme_cpmeval(
+    grid = "Y",
+    strip_fill = "gray85"
+  )
+)
+```
+
+The risks of those with and without CVD, by sex.
+
+```{r, fig.width = 9}
+plot_risk_distribution(
+  x = performance,
+  group = "sex",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels,
+  theme = theme_cpmeval(
+    grid = "Y",
+    strip_fill = "gray85"
+  )
+)
+```
+
+Fewer, larger dots and densities in the models' colours.
+
+```{r}
+plot_risk_distribution(
+  x = performance,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels,
+  dot_args = list(quantiles = 50, dotsize = 0.9), # each dot for 2% of people
+  slab_args = list(fill = NULL, alpha = 0.3), # densities in the models' colours
+  theme = theme_cpmeval(
+    grid = "Y",
+    strip_fill = "gray85"
+  )
+)
+```
+
+## Back-to-back histograms
+
+The risks of the model with the score against the clinical model, by
+outcome.
+
+```{r}
+plot_histbackback(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  group = "Overall",
+  state_labels = states,
+  labels = labels,
+  bins = seq(0, 1, by = 0.01), # 1% bins
+  theme = theme_cpmeval(
+    grid = "Y",
+    strip_fill = "gray85"
+  )
+)
+```
+
+Numbers of people on a square-root scale, along the x axis.
+
+```{r}
+plot_histbackback(
+  x = performance,
+  reference = "Clinical",
+  group = "Overall",
+  state = "All",
+  state_labels = states,
+  labels = labels,
+  measure = "count", # numbers of people, not percentages
+  bins = seq(0, 1, by = 0.01),
+  count_trans = "sqrt",
+  orientation = "horizontal",
+  theme = theme_cpmeval(
+    grid = "Y",
+    strip_fill = "gray85"
+  )
+)
+```
+
+Everyone, by sex.
+
+```{r, fig.width = 9}
+plot_histbackback(
+  x = performance,
+  reference = "Clinical",
+  group = "sex",
+  state = "All",
+  state_labels = states,
+  labels = labels,
+  bins = 100, # equal bins between the lowest and highest risks
+  bar_args = list(alpha = 0.9, linewidth = 0),
+  facet_args = list(nrow = 1),
+  theme = theme_cpmeval(
+    grid = "Y",
+    strip_fill = "gray85"
+  )
+)
+```
+
+## Reference
+
+Allen M, Poggiali D, Whitaker K, Marshall TR, van Langen J, Kievit RA
+(2021). Raincloud plots: a multi-platform tool for robust data
+visualization. *Wellcome Open Research*, 4, 63.
+<https://doi.org/10.12688/wellcomeopenres.15191.2>

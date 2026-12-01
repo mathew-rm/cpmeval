@@ -1,0 +1,270 @@
+---
+title: "Customising plots"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Every plot in cpmeval is a ggplot built from a result, and the plotting
+functions share families of arguments: what is drawn, the panels, the axes,
+the lines, the colours and the theme. They are shown here on calibration
+curves and work the same way on every other plot.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Performance
+
+A joint group of sex and diabetes, for the grid of panels below.
+
+```{r}
+cvd[, sex_diabetes := interaction(sex, diabetes, sep = " x ")]
+labels <- c(labels, sex_diabetes = "Sex and diabetes")
+```
+
+The models evaluated in the whole cohort, by sex and by the joint group.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "slope", "ici"),
+  thresholds = seq(0, 0.15, by = 0.01),
+  by = c("sex", "sex_diabetes"),
+  fitting_data = TRUE,
+  smooth_method = "rcs", # restricted cubic splines
+  n_knots = 4
+)
+```
+
+## What is drawn
+
+`model` and `group` choose the models and group variables, in the order
+given.
+
+```{r, fig.width = 9}
+plot_calibration(
+  x = performance,
+  model = "Clinical+PRS", # one model
+  group = "sex",
+  labels = labels
+)
+```
+
+## Panels
+
+`facet_args` is passed to `ggplot2::facet_wrap()`.
+
+```{r, fig.width = 9}
+plot_calibration(
+  x = performance,
+  group = "sex",
+  labels = labels,
+  facet_args = list(nrow = 1, scales = "free") # each panel its own axes
+)
+```
+
+`grid` lays a joint group out as rows and columns.
+
+```{r, fig.width = 8, fig.height = 6}
+plot_calibration(
+  x = performance,
+  group = "sex_diabetes",
+  split = " x ", # the separator of the joint group's labels
+  grid = c(rows = "sex", cols = "diabetes"),
+  labels = labels
+)
+```
+
+`group_layout = "plots"` returns one plot per group, in a named list.
+
+```{r}
+separate <- plot_calibration(
+  x = performance,
+  group = "sex",
+  group_layout = "plots",
+  labels = labels
+)
+names(separate)
+```
+
+## Axes
+
+The limits, breaks and titles of both axes.
+
+```{r}
+plot_calibration(
+  x = performance,
+  group = "Overall",
+  labels = labels,
+  x_limits = c(0, 1),
+  y_limits = c(0, 1),
+  x_breaks = 0.1, # one number is the distance between breaks
+  y_breaks = c(0, 0.25, 0.5, 0.75, 1),
+  x_lab = "Predicted 5-year risk",
+  y_lab = "Observed 5-year risk"
+)
+```
+
+## Lines
+
+The width of the curves, their bands and the reference line.
+
+```{r}
+plot_calibration(
+  x = performance,
+  group = "Overall",
+  labels = labels,
+  curve_linewidth = 1,
+  ci = "line", # bands as lines
+  ci_args = list(line_alpha = 0.6),
+  ref_args = list(linetype = "dotted", colour = "grey20") # only the settings changed
+)
+```
+
+## Colours
+
+The colours of the models follow ggplot2's discrete colour options.
+
+```{r}
+okabe_ito <- grDevices::palette.colors(palette = "Okabe-Ito")[-1]
+previous <- options(
+  ggplot2.discrete.colour = okabe_ito,
+  ggplot2.discrete.fill = okabe_ito
+)
+plot_calibration(x = performance, group = "Overall", labels = labels)
+options(previous)
+```
+
+## Theme
+
+`theme_cpmeval()` sets the text, grid, legend, strips and spacing.
+
+```{r, fig.width = 9}
+plot_calibration(
+  x = performance,
+  group = "sex",
+  labels = labels,
+  theme = theme_cpmeval(
+    base_size = 10,
+    grid = "XY",
+    legend_position = "bottom",
+    strip_fill = "grey92",
+    strip_text_face = "plain",
+    panel_spacing = 12
+  )
+)
+```
+
+Any ggplot2 theme can take its place.
+
+```{r}
+plot_calibration(
+  x = performance,
+  group = "Overall",
+  labels = labels,
+  theme = ggplot2::theme_bw()
+) +
+  ggplot2::theme(legend.position = "bottom")
+```
+
+The option `cpmeval.theme` sets the theme of every plot for the session,
+font included.
+
+```{r, eval = FALSE}
+options(
+  cpmeval.theme = theme_cpmeval(
+    base_family = "Gill Sans", # an installed font
+    grid = "XY",
+    strip_fill = "gray85"
+  )
+)
+```
+
+## Layers and data
+
+Further ggplot2 layers are added with `+`.
+
+```{r}
+plot_dca(x = performance, group = "Overall", per = 1000, labels = labels) +
+  ggplot2::geom_vline(xintercept = c(0.05, 0.10), linetype = "dotted") +
+  ggplot2::annotate(
+    "text",
+    x = 0.075,
+    y = 70,
+    label = "Decision range",
+    size = 3
+  )
+```
+
+`extract_data()` returns the data behind a plot.
+
+```{r}
+extract_data(x = performance, what = "calibration") |> head()
+```
+
+## Saving plots
+
+Two figures to save.
+
+```{r}
+figures <- list(
+  "Figure 2 calibration" = plot_calibration(
+    x = performance,
+    group = "sex",
+    labels = labels
+  ),
+  "Figure 3 decision curves" = plot_dca(
+    x = performance,
+    group = "Overall",
+    per = 1000,
+    labels = labels
+  )
+)
+folder <- file.path(tempdir(), "figures")
+dir.create(folder, showWarnings = FALSE)
+```
+
+`save_ggplot()` writes one file per figure.
+
+```{r}
+save_ggplot(
+  plots = figures,
+  directory = folder,
+  base_width = 6.89,
+  base_height = 4.5
+)
+```
+
+`multi_page = TRUE` writes them as the pages of one PDF.
+
+```{r}
+save_ggplot(
+  plots = figures,
+  directory = folder,
+  file_name = "all_figures",
+  multi_page = TRUE,
+  base_width = 6.89,
+  base_height = 4.5
+)
+```
+
+The files written.
+
+```{r}
+list.files(folder)
+```

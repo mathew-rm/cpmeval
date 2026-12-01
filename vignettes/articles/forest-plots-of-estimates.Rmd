@@ -1,0 +1,137 @@
+---
+title: "Estimates and differences"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 10,
+  fig.height = 6,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+`plot_estimates()` draws each model's metrics beside their differences
+from the reference model, as forest plots with the values and their
+confidence intervals in columns of text.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Estimates and differences
+
+The models validated with 20 bootstrap resamples.
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  reference = "Clinical",
+  added_value = TRUE,
+  by = "sex",
+  B = 20,
+  seed = 2026,
+  calibration_curve = FALSE,
+  show_progress = FALSE
+)
+```
+
+The corrected estimates, the differences from the clinical model and the
+fractions of new information.
+
+```{r}
+plot_estimates(
+  x = validation,
+  metrics = c("auc", "harrell_c", "slope", "ici", "ipa"),
+  group = "Overall",
+  added_value = TRUE, # the fractions of new information
+  labels = labels
+)
+```
+
+The AUC and IPA, a row per group under each metric.
+
+```{r, fig.height = 9}
+plot_estimates(
+  x = validation,
+  metrics = c("auc", "ipa"),
+  group_layout = "rows", # each group in a row under each metric
+  labels = labels
+)
+```
+
+## Columns and sections
+
+`columns` keeps the models' own values only.
+
+```{r, fig.width = 8, fig.height = 4}
+plot_estimates(
+  x = validation,
+  metrics = c("auc", "harrell_c", "ipa"),
+  group = "Overall",
+  columns = c("estimate_forest", "estimate_table"), # no differences
+  estimate_digits = 3,
+  labels = labels
+)
+```
+
+`intervals` writes the intervals in the difference table only.
+
+```{r}
+plot_estimates(
+  x = validation,
+  metrics = c("auc", "harrell_c", "ipa"),
+  group = "Overall",
+  intervals = "difference_table", # intervals for the differences only
+  labels = labels
+)
+```
+
+`metric_groups` puts the metrics in sections, each with its own axis.
+
+```{r}
+plot_estimates(
+  x = validation,
+  metric_groups = list(
+    Discrimination = c("auc", "harrell_c"),
+    Calibration = c("slope", "ici"),
+    "Overall accuracy" = "ipa"
+  ),
+  group = "Overall",
+  metric_layout = "heading", # each metric's name above its rows
+  x_limits = list(Discrimination = c(0.7, 0.85)),
+  x_breaks = list(Discrimination = 0.05),
+  labels = labels
+)
+```
+
+The decimals, percentages, axis titles and styling set.
+
+```{r, fig.height = 5}
+plot_estimates(
+  x = validation,
+  metrics = c("auc", "slope", "ici", "ipa"),
+  group = "Overall",
+  estimate_digits = 3,
+  difference_digits = 3,
+  metric_digits = c(ipa = 1, ici = 2),
+  percent = c("ipa", "ici"),
+  x_lab = c(
+    estimate_forest = "Estimate",
+    difference_forest = "Difference from the clinical model"
+  ),
+  labels = labels,
+  wrap = 25,
+  stripe_colours = c("grey95", "white"),
+  point_args = list(size = 2),
+  ci_args = list(linewidth = 0.5, end_width = 0.2)
+)
+```

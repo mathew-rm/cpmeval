@@ -1,0 +1,304 @@
+---
+title: "Expected cost and the IWEC"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+The decisions of a decision curve can be counted as an expected cost. Each
+person treated without the event costs the threshold *t*, and each person
+with the event left untreated costs 1 − *t*. Lower is better, and at each
+threshold the expected cost ranks the models as net benefit does. Averaged
+over the thresholds that matter, with a weight for each threshold, it gives
+one number, the integrated weighted expected cost (IWEC). cpmeval follows
+`tvEC()` and `tvIWEC()` of JMbayes2 (Rizopoulos et al. 2026), and adds
+differences from a reference model, subgroups and correction for optimism.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Expected cost and IWEC
+
+The IWEC (`"iwec"` in `metrics`) needs a weight of the thresholds, made by
+`beta_weight()`.
+
+```{r}
+weight <- beta_weight(interval = c(0.05, 0.10), mode = 0.08) # 95% in 5-10%
+weight
+```
+
+The expected costs are computed at each threshold, and the IWEC from them.
+
+```{r}
+utility <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "iwec",
+  thresholds = seq(0, 0.15, by = 0.005), # expected costs at these thresholds
+  threshold_weight = weight,
+  reference = "Clinical",
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The expected cost of each model and of treating everyone or no one.
+
+```{r, fig.width = 9, fig.height = 4}
+plot_dca(
+  x = utility,
+  group = "sex",
+  measure = "expected_cost",
+  per = 1000,
+  labels = labels,
+  y_limits = c(0, 120),
+  facet_args = list(nrow = 1),
+  theme = theme_cpmeval(
+    strip_fill = "gray85",
+    grid = "XY"
+  )
+)
+```
+
+Each model's expected cost minus the reference model's equals −(1 − *t*)
+times their net benefit difference.
+
+```{r, fig.width = 9, fig.height = 4}
+plot_dca(
+  x = utility,
+  group = "sex",
+  measure = "expected_cost_difference",
+  per = 1000,
+  labels = labels,
+  facet_args = list(nrow = 1),
+  theme = theme_cpmeval(
+    strip_fill = "gray85",
+    grid = "XY"
+  )
+)
+```
+
+The expected costs at chosen thresholds.
+
+```{r}
+tabulate_performance(
+  x = utility,
+  what = "dca",
+  group = "Overall",
+  thresholds = c(0.05, 0.08, 0.10),
+  metrics = c("expected_cost", "expected_cost_difference"),
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  fmt = 1,
+  labels = labels
+)
+```
+
+## Weighted expected cost
+
+The weighted expected cost is the expected cost times the weight of each
+threshold, and the area under its curve is the IWEC.
+
+```{r, fig.width = 9, fig.height = 4.5, eval = rlang::is_installed("ggside")}
+plot_dca(
+  x = utility,
+  group = c("Overall", "sex"),
+  measure = "weighted_expected_cost",
+  per = 1000,
+  weight_panel = TRUE, # the weight above each panel (needs ggside)
+  labels = labels,
+  theme = theme_cpmeval(
+    strip_fill = "gray85",
+    grid = "XY"
+  )
+)
+```
+
+A negative IWEC difference favours the model.
+
+```{r}
+tabulate_performance(
+  x = utility,
+  what = "comparisons",
+  model = c("Clinical", "Clinical+PRS", "Clinical+PRS×age"), # the reference too
+  metrics = "iwec",
+  estimate = c(Estimate = "{model_estimate}"),
+  statistic = c(Difference = "{estimate}"),
+  shape = group ~ statistic + model,
+  fmt = 4,
+  labels = labels
+)
+```
+
+The area under the weighted difference is the IWEC difference, so its curve
+shows which thresholds that difference comes from.
+
+```{r, fig.width = 9, fig.height = 4.5, eval = rlang::is_installed("ggside")}
+plot_dca(
+  x = utility,
+  group = c("Overall", "sex"),
+  measure = "weighted_expected_cost_difference",
+  per = 1000,
+  weight_panel = TRUE,
+  labels = labels,
+  theme = theme_cpmeval(
+    strip_fill = "gray85",
+    grid = "XY"
+  )
+)
+```
+
+## Sensitivity to the weight
+
+Two weights with the mode at 6% and at 9% put most of the weight near
+either end of the 5% to 10% range.
+
+```{r}
+near_5 <- beta_weight(interval = c(0.05, 0.10), mode = 0.06)
+near_10 <- beta_weight(interval = c(0.05, 0.10), mode = 0.09)
+```
+
+The models are evaluated again under each weight.
+
+```{r}
+iwec_near_5 <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "iwec",
+  thresholds = seq(0, 0.15, by = 0.005),
+  threshold_weight = near_5, # mode at 6%
+  reference = "Clinical",
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+iwec_near_10 <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "iwec",
+  thresholds = seq(0, 0.15, by = 0.005),
+  threshold_weight = near_10, # mode at 9%
+  reference = "Clinical",
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+With the mode at 6%, the weighted expected costs come from the lower
+thresholds.
+
+```{r, fig.width = 9, fig.height = 4.5, eval = rlang::is_installed("ggside")}
+plot_dca(
+  x = iwec_near_5,
+  group = c("Overall", "sex"),
+  measure = "weighted_expected_cost",
+  per = 1000,
+  weight_panel = TRUE,
+  labels = labels,
+  theme = theme_cpmeval(
+    strip_fill = "gray85",
+    grid = "XY"
+  )
+)
+```
+
+The IWEC and its differences with the mode at 6%.
+
+```{r}
+tabulate_performance(
+  x = iwec_near_5,
+  what = "comparisons",
+  model = c("Clinical", "Clinical+PRS", "Clinical+PRS×age"),
+  metrics = "iwec",
+  estimate = c(Estimate = "{model_estimate}"),
+  statistic = c(Difference = "{estimate}"),
+  shape = group ~ statistic + model,
+  fmt = 4,
+  labels = labels
+)
+```
+
+With the mode at 9%, they come from the higher thresholds.
+
+```{r, fig.width = 9, fig.height = 4.5, eval = rlang::is_installed("ggside")}
+plot_dca(
+  x = iwec_near_10,
+  group = c("Overall", "sex"),
+  measure = "weighted_expected_cost",
+  per = 1000,
+  weight_panel = TRUE,
+  labels = labels,
+  theme = theme_cpmeval(
+    strip_fill = "gray85",
+    grid = "XY"
+  )
+)
+```
+
+The IWEC and its differences with the mode at 9%.
+
+```{r}
+tabulate_performance(
+  x = iwec_near_10,
+  what = "comparisons",
+  model = c("Clinical", "Clinical+PRS", "Clinical+PRS×age"),
+  metrics = "iwec",
+  estimate = c(Estimate = "{model_estimate}"),
+  statistic = c(Difference = "{estimate}"),
+  shape = group ~ statistic + model,
+  fmt = 4,
+  labels = labels
+)
+```
+
+## Censored people
+
+The IWEC above leaves out the people censored before 5 years and weights
+everyone else by the inverse probability of remaining uncensored.
+`iwec_censoring = "model-based"` keeps them, each counted by the model's
+risk of the event after their censoring.
+
+```{r}
+model_based <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "iwec",
+  threshold_weight = weight,
+  iwec_censoring = "model-based", # the censored counted by the model's risk
+  reference = "Clinical",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The IWEC of each model counted this way.
+
+```{r}
+tabulate_performance(x = model_based, fmt = 4, labels = labels)
+```
+
+## Reference
+
+Rizopoulos D, Miranda-Afonso P, Papageorgiou G (2026). *JMbayes2:
+Extended Joint Models for Longitudinal and Time-to-Event Data*. R package
+version 0.6-6, with the vignette *Clinical Utility Metrics* by A.
+Garcia-Fernández. <https://drizopoulos.github.io/JMbayes2/>

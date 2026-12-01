@@ -1,0 +1,196 @@
+---
+title: "Calibration curves"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+A calibration curve draws the observed risk against the predicted risk. A
+well-calibrated model's curve lies on the diagonal.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Calibration curves
+
+For Cox models, the default curve is LOESScd (van Klaveren et al. 2026),
+which smooths each person's event indicator by `tau`, weighted by their
+probability of remaining uncensored, against their predicted risk.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  by = "sex",
+  fitting_data = TRUE
+)
+```
+
+The curves of the three models in the whole cohort.
+
+```{r}
+calibration <- plot_calibration(
+  x = performance,
+  group = "Overall",
+  labels = labels
+)
+calibration
+```
+
+## Subgroups
+
+The whole cohort and each sex as panels.
+
+```{r, fig.width = 10, fig.height = 4}
+plot_calibration(
+  x = performance,
+  group = c("Overall", "sex"),
+  labels = labels,
+  facet_args = list(nrow = 1) # the panels in one row
+)
+```
+
+One plot per sex, in a list named by sex.
+
+```{r}
+by_sex <- plot_calibration(
+  x = performance,
+  group = "sex",
+  labels = labels,
+  group_layout = "plots"
+)
+by_sex[["Male"]]
+```
+
+## Risk distribution and calibration metrics
+
+The predicted risks under the curves, and three metrics in each panel.
+
+```{r, fig.width = 10, fig.height = 4}
+plot_calibration(
+  x = performance,
+  group = c("Overall", "sex"),
+  labels = labels,
+  facet_args = list(nrow = 1)
+) |>
+  add_distribution(outcome_labels = c(Event = "CVD", "Non-event" = "No CVD")) |>
+  add_metrics(metrics = c("oe", "slope", "ici"), digits = 3)
+```
+
+A histogram of the risks, with the metrics in columns.
+
+```{r}
+calibration |>
+  add_distribution(
+    type = "histogram",
+    bins = 250, # bins between 0 and 1
+    frac = 0.1,
+    outcome_labels = c(Event = "CVD", "Non-event" = "No CVD"),
+    label_fontface = "italic",
+    bar_alpha = 0.5
+  ) |>
+  add_metrics(
+    metrics = c("oe", "slope", "ici", "brier"),
+    transpose = TRUE # the metrics in columns
+  )
+```
+
+## Zooming in
+
+`add_zoom()` adds an inset of the risks up to 10%.
+
+```{r}
+calibration |>
+  add_distribution(outcome_labels = c(Event = "CVD", "Non-event" = "No CVD")) |>
+  add_zoom(
+    x_limits = c(0, 0.1),
+    y_limits = c(0, 0.1),
+    npcx = 0.02,
+    npcy = 0.98,
+    hjust = 0,
+    vjust = 1,
+    inset_width = 0.45,
+    inset_height = 0.45,
+    rect_colour = "grey30",
+    rect_linetype = "dashed",
+    theme = theme_cpmeval(border = TRUE)
+  )
+```
+
+## Other smoothers
+
+`smooth_method = "rcs"` or `"hare"` gives the curves of Austin, Harrell and
+van Klaveren (2020), with confidence bands for the splines.
+
+```{r}
+splines <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("ici", "e50", "e90"),
+  fitting_data = TRUE,
+  smooth_method = "rcs", # restricted cubic splines
+  n_knots = 5,
+  grid_length = 200 # points along each curve
+)
+```
+
+The calibration metrics from the spline curves.
+
+```{r}
+tabulate_performance(x = splines, labels = labels)
+```
+
+The spline curves with their bands.
+
+```{r}
+plot_calibration(
+  x = splines,
+  group = "Overall",
+  labels = labels
+)
+```
+
+One model, its band as lines, with new axis titles.
+
+```{r}
+plot_calibration(
+  x = splines,
+  model = "Clinical+PRS×age",
+  group = "Overall",
+  ci = "line", # the band as lines
+  ci_args = list(line_alpha = 0.6),
+  curve_linewidth = 1,
+  ref_args = list(linetype = "dotted", linewidth = 0.8, colour = "grey20"),
+  x_breaks = 0.1,
+  y_breaks = 0.1,
+  x_lab = "Predicted 5-year risk",
+  y_lab = "Observed 5-year risk",
+  labels = labels,
+  theme = theme_cpmeval(grid = "XY")
+)
+```
+
+## References
+
+Austin PC, Harrell FE Jr, van Klaveren D (2020). Graphical calibration
+curves and the integrated calibration index (ICI) for survival models.
+*Statistics in Medicine*, 39, 2714–2742. <https://doi.org/10.1002/sim.8570>
+
+van Klaveren D, Austin PC, Serruys PW, Van Calster B, Harrell FE Jr (2026).
+Locally estimated scatterplot smoothing for censored survival data.
+*Statistics in Medicine*. <https://doi.org/10.1002/sim.70783>

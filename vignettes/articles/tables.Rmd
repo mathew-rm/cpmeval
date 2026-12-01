@@ -1,0 +1,495 @@
+---
+title: "Tabulating results"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Every result of cpmeval has a `tabulate_*()` function that turns it into a
+table ready for a paper. The tables are built with modelsummary, so they
+can be printed in a report, saved as Word, HTML, LaTeX or image files, or
+returned as a data frame of text to process further. All six table functions share
+the same arguments for choosing the rows, naming them, formatting the
+numbers, writing the notes and choosing the output. This article shows
+each of them, starting with `tabulate_performance()`, which serves most
+results, and then the arguments particular to each other table.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Performance
+
+The apparent performance of the models, in the whole cohort and by sex.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "oe", "slope", "ici", "brier", "ipa"),
+  thresholds = c(0.05, 0.10),
+  reference = "Clinical",
+  added_value = TRUE,
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+Their performance corrected for optimism.
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "slope", "ici", "brier", "ipa"),
+  thresholds = c(0.05, 0.10),
+  reference = "Clinical",
+  B = 20,
+  seed = 2026,
+  calibration_curve = FALSE,
+  show_progress = FALSE
+)
+```
+
+`tabulate_performance()` shows every metric of every model in every group.
+
+```{r}
+tabulate_performance(x = performance, labels = labels)
+```
+
+`group`, `model` and `metrics` keep those named, in the order given.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = c("Overall", "sex"), # "Overall" is the whole cohort
+  metrics = c("auc", "ipa", "slope"),
+  labels = labels
+)
+```
+
+## Labels
+
+`labels` renames metrics, group variables and groups.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = "Overall",
+  metrics = c("auc", "ipa"),
+  labels = c(
+    labels,
+    auc = "Time-dependent AUC at 5 years",
+    ipa = "Index of prediction accuracy"
+  )
+)
+```
+
+## Number formats
+
+`fmt` sets the decimals of every value and `percent` multiplies chosen
+metrics by 100.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = "Overall",
+  metrics = c("auc", "brier", "ipa"),
+  fmt = 3,
+  percent = c("auc", "ipa"), # labelled "(%)"
+  labels = labels
+)
+```
+
+`modelsummary::fmt_term()` gives each metric its own decimals, named by its
+label.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = "Overall",
+  fmt = modelsummary::fmt_term(
+    "AUC" = 3,
+    "O/E ratio" = 2,
+    "Slope" = 2,
+    default = 4 # the metrics not named
+  ),
+  labels = labels
+)
+```
+
+## Differences between models
+
+`what = "comparisons"` shows each model's difference from the reference
+model, and `estimate` and `statistic` choose the cells.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "comparisons",
+  group = "Overall",
+  estimate = c(Difference = "{estimate}"),
+  statistic = c(
+    "Clinical" = "{reference_estimate}", # the reference model's value
+    "Estimate" = "{model_estimate}" # the model's own value
+  ),
+  fmt = modelsummary::fmt_statistic(
+    estimate = 4,
+    reference_estimate = 3,
+    model_estimate = 3
+  ),
+  labels = labels
+)
+```
+
+`what = "added_value"` shows the fractions of new information.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "added_value",
+  group = "Overall",
+  labels = labels
+)
+```
+
+## Validation
+
+A validation shows the corrected values with their confidence intervals.
+
+```{r}
+tabulate_performance(x = validation, labels = labels)
+```
+
+The corrected differences from the reference model.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "comparisons",
+  estimate = "{estimate} ({conf.low} to {conf.high})", # no interval, no brackets
+  labels = labels
+)
+```
+
+## Rows and columns
+
+`shape` puts the dimensions on the left of the formula in rows and those
+on the right in columns.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = c("Overall", "sex"),
+  metrics = c("auc", "ici", "ipa"),
+  shape = term ~ group + model, # groups across, each with the models
+  labels = labels
+)
+```
+
+`column_labels` renames the headers of the dimensions in rows.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = "sex",
+  metrics = c("auc", "ipa"),
+  column_labels = c(group_var = "Subgroup"),
+  labels = labels
+)
+```
+
+## Net benefit
+
+`what = "dca"` reports the decision curve measures at chosen thresholds.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "dca",
+  group = "Overall",
+  thresholds = c(0.05, 0.10),
+  metrics = c(
+    "net_benefit",
+    "net_benefit_difference",
+    "test_tradeoff",
+    "incremental_test_tradeoff",
+    "expected_cost"
+  ),
+  references = c("Treat All", "Treat None"),
+  per = 1000, # per 1,000 people
+  fmt = 1,
+  labels = labels
+)
+```
+
+The corrected net benefits of a validation.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "dca",
+  metrics = c("net_benefit", "net_benefit_difference"),
+  references = "Treat All",
+  per = 1000,
+  fmt = 1,
+  labels = labels
+)
+```
+
+## Notes and title
+
+`notes` replaces the notes under a table, one line per element, and
+further arguments such as `title` go to `modelsummary::modelsummary()`.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  group = "Overall",
+  title = "Table 2. Performance of the models at 5 years, corrected for optimism",
+  notes = c(
+    "Values are corrected for optimism with 20 bootstrap resamples.",
+    "IPA, index of prediction accuracy; ICI, integrated calibration index."
+  ),
+  labels = labels
+)
+```
+
+## Output formats
+
+`output = "dataframe"` returns the cells as text.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = "Overall",
+  metrics = c("auc", "ipa"),
+  output = "dataframe",
+  labels = labels
+)
+```
+
+A file name saves the table in the format of its extension, such as
+`.html`, `.tex` or `.md`.
+
+```{r}
+folder <- tempdir()
+tabulate_performance(
+  x = validation,
+  group = "Overall",
+  output = file.path(folder, "table_2.html"),
+  labels = labels
+)
+```
+
+Flextables go into one Word document, each under its own heading.
+
+```{r}
+table_2 <- tabulate_performance(
+  x = validation,
+  group = "Overall",
+  output = "flextable",
+  labels = labels
+)
+table_3 <- tabulate_performance(
+  x = validation,
+  what = "dca",
+  per = 1000,
+  fmt = 1,
+  output = "flextable",
+  labels = labels
+)
+flextable::save_as_docx(
+  "Table 2. Performance corrected for optimism" = table_2,
+  "Table 3. Net benefit per 1,000 people" = table_3,
+  path = file.path(folder, "tables.docx")
+)
+```
+
+`output = "gt"` returns a gt table, to style with gt.
+
+```{r, eval = rlang::is_installed("gt")}
+tabulate_performance(
+  x = performance,
+  group = "Overall",
+  metrics = c("auc", "ici", "ipa"),
+  output = "gt",
+  labels = labels
+) |>
+  gt::tab_options(table.font.size = 12) # gt's own styling
+```
+
+## Tests of the predictors
+
+The tests of each predictor.
+
+```{r}
+anova <- eval_anova(model = models, data = cvd)
+```
+
+`tabulate_anova()` shows them with the models side by side.
+
+```{r}
+tabulate_anova(x = anova, labels = labels)
+```
+
+`estimate` and `statistic` choose the cells, and `fmt` and `p_fmt` the
+decimals of χ² and of the p-values.
+
+```{r}
+tabulate_anova(
+  x = anova,
+  estimate = c("χ²" = "{statistic}"),
+  statistic = c("p-value" = "{p.value}"),
+  fmt = 1,
+  p_fmt = 3,
+  labels = labels
+)
+```
+
+## Predictor effects
+
+The effect of each predictor.
+
+```{r}
+effects <- eval_effects(model = models, data = cvd)
+```
+
+`tabulate_effects()` shows the hazard ratios between the quartiles of each
+continuous predictor and between the levels of each factor.
+
+```{r}
+tabulate_effects(
+  x = effects,
+  variables = c("age", "sbp", "tc_hdl", "smoking", "prs"),
+  estimate = "{ratio} ({conf.low} to {conf.high})",
+  fmt = 2,
+  labels = labels
+)
+```
+
+## Proportional hazards
+
+The tests of proportional hazards.
+
+```{r}
+ph <- eval_ph(model = models, data = cvd)
+```
+
+`tabulate_ph()` shows each term's χ², df and p-value and the global test.
+
+```{r}
+tabulate_ph(x = ph, labels = labels)
+```
+
+`statistic = character()` leaves the p-value alone.
+
+```{r}
+tabulate_ph(
+  x = ph,
+  estimate = c("p-value" = "{p.value}"),
+  statistic = character(),
+  p_fmt = 3,
+  labels = labels
+)
+```
+
+## Reclassification
+
+The movements between the risk categories.
+
+```{r}
+reclassification <- eval_reclassification(
+  x = performance,
+  reference = "Clinical",
+  thresholds = c(0.05, 0.10),
+  category_labels = c("Low", "Intermediate", "High"),
+  data = cvd,
+  profile_vars = c("age", "sex", "prs")
+)
+```
+
+`tabulate_reclassification()` shows the matrices, and `percent_of` and
+`margins` choose the percentages and totals.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = c("Event", "No event"),
+  percent_of = "row", # of each row
+  margins = "both",
+  labels = labels
+)
+```
+
+The matrix of everyone, with each cell's share of the whole.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = "All",
+  percent_of = "state",
+  margins = "row",
+  labels = labels
+)
+```
+
+`what = "movements"` shows the people moved up, moved down and not moved,
+with their observed risk and profile.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  what = "movements",
+  group = "Overall",
+  sections = "summary",
+  profile_vars = c("age", "prs"),
+  profile_stats = "mean",
+  profile_fmt = 1,
+  labels = labels
+)
+```
+
+## Cumulative incidence
+
+The cumulative incidence of CVD at 3 and 5 years, by sex.
+
+```{r}
+survival_result <- eval_survival(
+  data = cvd,
+  time = "time",
+  status = "cause",
+  tau = c(3, 5),
+  cause_labels = c("1" = "CVD", "2" = "Other death"),
+  by = "sex"
+)
+```
+
+`tabulate_survival()` shows the people, the events, the incidence and the
+test between groups.
+
+```{r}
+tabulate_survival(
+  x = survival_result,
+  cause = "CVD",
+  tau = 5,
+  statistics = c("n", "n_event", "estimate", "p.value"),
+  time_unit = "years",
+  column_labels = c(n = "People", n_event = "CVD events"),
+  labels = labels
+)
+```

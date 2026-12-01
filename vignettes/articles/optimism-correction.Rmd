@@ -1,0 +1,255 @@
+---
+title: "Correcting performance for optimism"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+`validate_performance()` estimates the optimism of each metric by refitting
+each model in bootstrap resamples, or by cross-validation, and subtracts it
+from the apparent performance. The differences between models, the
+calibration curves and the decision curves are corrected too.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Validation
+
+The models validated with 20 bootstrap resamples, with the intervals of
+Harrell (2025).
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  thresholds = seq(0, 0.15, by = 0.005), # decision curves
+  reference = "Clinical",
+  added_value = TRUE,
+  by = "sex",
+  B = 20, # bootstrap resamples
+  seed = 2026, # leaves the session's random numbers unchanged
+  show_progress = FALSE
+)
+validation
+```
+
+## Corrected performance
+
+`type` shows the original values beside the corrected ones.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  type = c("original", "corrected"),
+  group = "Overall",
+  shape = term ~ model + type, # original and corrected side by side
+  labels = labels
+)
+```
+
+The corrected differences from the clinical model.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "comparisons",
+  labels = labels
+)
+```
+
+The corrected fractions of new information.
+
+```{r}
+tabulate_performance(
+  x = validation,
+  what = "added_value",
+  labels = labels,
+  fmt = 1 # round to 1 dp
+)
+```
+
+The corrected estimates and differences, with the fractions of new
+information.
+
+```{r, fig.width = 10, fig.height = 7}
+plot_estimates(
+  x = validation,
+  metrics = c("auc", "harrell_c", "slope", "ici", "ipa"),
+  group = "Overall",
+  added_value = TRUE,
+  labels = labels
+)
+```
+
+The optimism of the AUC and IPA in each group.
+
+```{r, fig.width = 10, fig.height = 7}
+plot_estimates(
+  x = validation,
+  type = "optimism", # the optimism, not the corrected values
+  metrics = c("auc", "ipa"),
+  group_layout = "rows",
+  labels = labels
+)
+```
+
+The corrected calibration curve is the original curve minus the optimism at
+each point.
+
+```{r}
+plot_calibration(
+  x = validation,
+  type = "corrected", # the default
+  group = "Overall",
+  labels = labels,
+  theme = theme_cpmeval(grid = "XY")
+)
+```
+
+The corrected decision curves.
+
+```{r}
+plot_dca(
+  x = validation,
+  group = "Overall",
+  per = 1000,
+  labels = labels,
+  theme = theme_cpmeval(grid = "XY")
+)
+```
+
+The corrected calibration metrics with their confidence limits, written on
+the curves.
+
+```{r}
+plot_calibration(
+  x = validation,
+  group = "Overall",
+  labels = labels,
+  theme = theme_cpmeval(grid = "XY")
+) |>
+  add_distribution(outcome_labels = c(Event = "CVD", "Non-event" = "No CVD")) |>
+  add_metrics(
+    metrics = c("oe", "slope", "ici"),
+    ci = TRUE, # with the confidence limits
+    digits = 3
+  )
+```
+
+## Resampling methods and confidence intervals
+
+The .632 bootstrap needs every person left out of at least one resample.
+
+```{r}
+point_632 <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "slope", "ipa"),
+  method = ".632",
+  B = 50,
+  seed = 2026,
+  calibration_curve = FALSE,
+  show_progress = FALSE
+)
+```
+
+Its corrected performance.
+
+```{r}
+tabulate_performance(x = point_632, labels = labels)
+```
+
+Ten-fold cross-validation.
+
+```{r}
+cross_validation <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "slope", "ipa"),
+  method = "crossvalidation",
+  B = 10, # folds
+  seed = 2026,
+  calibration_curve = FALSE,
+  show_progress = FALSE
+)
+```
+
+Its corrected performance.
+
+```{r}
+tabulate_performance(x = cross_validation, labels = labels)
+```
+
+`ci_method = "shifted"` moves the interval of the original values by the
+optimism (Noma et al. 2021).
+
+```{r}
+shifted <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "ipa"),
+  B = 20,
+  ci_method = "shifted",
+  seed = 2026,
+  calibration_curve = FALSE,
+  show_progress = FALSE
+)
+```
+
+Its intervals.
+
+```{r}
+tabulate_performance(x = shifted, labels = labels)
+```
+
+`ci_method = "two_stage"` validates each of `n_outer` bootstrap samples with
+`n_inner` resamples (Noma et al. 2021).
+
+```{r}
+two_stage <- validate_performance(
+  model = models[["Clinical+PRS"]],
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "ipa"),
+  B = 5,
+  ci_method = "two_stage",
+  n_outer = 5,
+  n_inner = 5,
+  seed = 2026,
+  calibration_curve = FALSE,
+  show_progress = FALSE
+)
+```
+
+Its intervals.
+
+```{r}
+tabulate_performance(x = two_stage, labels = labels)
+```
+
+## References
+
+Harrell FE (2025). Bootstrap confidence limits for bootstrap
+overfitting-corrected model performance. <https://www.fharrell.com/post/bootcal/>
+
+Noma H, Shinozaki T, Iba K, Teramukai S, Furukawa TA (2021). Confidence
+intervals of prediction accuracy measures for multivariable prediction
+models based on the bootstrap-based optimism correction methods.
+*Statistics in Medicine*, 40, 5691–5701. <https://doi.org/10.1002/sim.9148>

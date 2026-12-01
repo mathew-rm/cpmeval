@@ -1,0 +1,96 @@
+---
+title: "Predictiveness curves"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+A predictiveness curve draws each model's predicted risks against their
+percentile (Pepe et al. 2008). A steeper curve separates people further,
+and a flat curve at the event rate would give everyone the same risk. The
+total gain is the area between the curve and the event rate, and the
+standardised total gain divides it by its largest possible value
+(Choodari-Oskooei et al. 2015).
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Predictiveness curves
+
+The predicted risks of the models, with the total gain.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "tg", "tg_std"), # with the total gain
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+Each model's risks sorted against their percentile, with the total gain
+shaded and written.
+
+```{r}
+plot_predictiveness(
+  x = performance,
+  group = "Overall",
+  shade = TRUE, # the total gain shaded
+  labels = labels
+) |>
+  add_metrics(metrics = c("tg", "tg_std"))
+```
+
+The curves by sex.
+
+```{r, fig.width = 9}
+plot_predictiveness(
+  x = performance,
+  group = "sex",
+  labels = labels,
+  facet_args = list(nrow = 1)
+)
+```
+
+Styled curves and event-rate line, with new breaks.
+
+```{r}
+plot_predictiveness(
+  x = performance,
+  group = "Overall",
+  labels = labels,
+  curve_linewidth = 0.8,
+  ref_args = list(linetype = "dotted", linewidth = 0.6, colour = "grey30"), # event rate line
+  x_breaks = 0.25,
+  y_breaks = 0.1,
+  y_lab = "Predicted 5-year risk",
+  theme = theme_cpmeval(grid = "Y")
+)
+```
+
+## References
+
+Choodari-Oskooei B, Royston P, Parmar MKB (2015). The extension of total
+gain (TG) statistic in survival models: properties and applications. *BMC
+Medical Research Methodology*, 15, 50.
+<https://doi.org/10.1186/s12874-015-0042-x>
+
+Pepe MS, Feng Z, Huang Y, et al. (2008). Integrating the predictiveness of
+a marker with its performance as a classifier. *American Journal of
+Epidemiology*, 167, 362–368. <https://doi.org/10.1093/aje/kwm305>

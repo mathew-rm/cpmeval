@@ -1,0 +1,194 @@
+---
+title: "Predictor tests, effects and proportional hazards with multiply imputed data"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+With `imputation`, `eval_anova()` refits each model on every completed
+dataset and pools the likelihood-ratio tests with the method of Chan and
+Meng (2022), with the fraction of missing information of each test.
+`eval_effects()` pools the effects with Rubin's rules, as
+`Hmisc::fit.mult.impute()` pools the coefficients, and `eval_ph()` tests
+each completed dataset and summarises the tests.
+
+## Fit the models
+
+```{r, child = "../children/_imputation.Rmd"}
+```
+
+## Predictor tests
+
+The likelihood-ratio tests pooled over the completed datasets.
+
+```{r}
+importance <- eval_anova(model = models, data = cvd, imputation = imputation)
+```
+
+The tests with the models side by side.
+
+```{r}
+tabulate_anova(x = importance, labels = labels)
+```
+
+The predictors ranked by χ² minus its degrees of freedom.
+
+```{r, fig.height = 11}
+plot_anova(x = importance, labels = labels)
+```
+
+## Predictor effects
+
+The effects of four predictors, pooled over the completed datasets.
+
+```{r}
+effects <- eval_effects(
+  model = models,
+  data = cvd,
+  imputation = imputation,
+  variables = c("age", "sbp", "tc_hdl", "prs")
+)
+```
+
+Their hazard ratios.
+
+```{r}
+tabulate_effects(x = effects, labels = labels)
+```
+
+Their curves.
+
+```{r, fig.width = 9}
+plot_effects(
+  x = effects,
+  labels = labels,
+  facet_args = list(nrow = 1, labeller = ggplot2::label_wrap_gen(width = 20))
+)
+```
+
+The effect of the score at three ages, from the interaction model.
+
+```{r}
+prs_by_age <- eval_effects(
+  model = models["Clinical+PRS×age"],
+  data = cvd,
+  imputation = imputation,
+  variables = "prs",
+  at = list(age = c(40, 55, 70)) # the effect of the score at each age
+)
+```
+
+Its curve at each age.
+
+```{r, fig.height = 4}
+plot_effects(x = prs_by_age, labels = labels)
+```
+
+## Proportional hazards
+
+The tests of proportional hazards on every completed dataset.
+
+```{r}
+ph <- eval_ph(model = models, data = cvd, imputation = imputation)
+```
+
+The median, smallest and largest p-value over the datasets, and the number
+below `alpha`.
+
+```{r}
+tabulate_ph(x = ph, labels = labels)
+```
+
+Each dataset's tests of the interaction model.
+
+```{r}
+tabulate_ph(
+  x = ph,
+  model = "Clinical+PRS×age",
+  summary = FALSE, # each dataset's tests
+  labels = labels
+)
+```
+
+The residuals of the second dataset, with every dataset's smooth.
+
+```{r, fig.width = 10.5, fig.height = 13}
+plot_ph(
+  x = ph,
+  model = "Clinical+PRS×age",
+  imputation = 2,
+  p_digits = 2,
+  labels = labels,
+  facet_args = list(ncol = 3)
+)
+```
+
+## A predictor formed from imputed values
+
+A function that adds severe hypertension to a completed dataset.
+
+```{r}
+add_severe <- function(completed) {
+  completed$severe_hypertension <- factor(
+    completed$sbp >= 160,
+    levels = c(FALSE, TRUE),
+    labels = c("No", "Yes")
+  )
+  completed
+}
+```
+
+The model with it, fitted on every completed dataset through `dtrans`.
+
+```{r}
+severe_model <- fit.mult.impute(
+  update(clinical_formula, . ~ . + severe_hypertension),
+  coxph,
+  imputation,
+  data = cvd,
+  pr = FALSE,
+  fitargs = list(x = TRUE),
+  fit.reps = FALSE,
+  dtrans = add_severe
+)
+```
+
+Its tests, with the same function.
+
+```{r}
+severe <- eval_anova(
+  model = list(Severe = severe_model),
+  data = cvd,
+  imputation = imputation,
+  dtrans = add_severe # the same function
+)
+```
+
+The tests of its predictors.
+
+```{r}
+tabulate_anova(
+  x = severe,
+  labels = c(
+    labels,
+    severe_hypertension = "Systolic blood pressure 160 mmHg or more"
+  )
+)
+```
+
+## Reference
+
+Chan KW, Meng XL (2022). Multiple improvements of multiple imputation
+likelihood ratio tests. *Statistica Sinica*, 32, 1489–1514.
+<https://doi.org/10.5705/ss.202019.0314>

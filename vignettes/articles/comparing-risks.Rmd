@@ -1,0 +1,191 @@
+---
+title: "Comparing each person's predicted risks between models"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Two models with similar summary measures can still give the same person
+very different risks. `plot_risk_scatter()` draws each person's risk under
+the reference model against their risk under another model, or the change
+in risk against a predictor.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Risk under two models
+
+The predicted risks of the models, in the whole cohort and by sex.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "auc",
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The outcome states at 5 years in words.
+
+```{r}
+states <- c(
+  All = "Everyone",
+  Event = "CVD",
+  "No event" = "No CVD",
+  Censored = "Censored"
+)
+```
+
+Each person's risk with the score against the clinical model, by outcome.
+
+```{r}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels,
+  thresholds = c(0.05, 0.10), # lines at 5% and 10%
+  point_args = list(alpha = 0.2, size = 0.6)
+)
+```
+
+The risks on a grid, each cell shaded by its number of people.
+
+```{r}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  group = "Overall",
+  display = "frequency", # cells shaded by count
+  state = "All",
+  state_labels = states,
+  labels = labels,
+  freq_args = list(bins = 40),
+  theme = theme_cpmeval(grid = "XY")
+) |>
+  add_quantreg_lines() # the 10th and 90th percentiles
+```
+
+By sex, with five shades and new axis titles.
+
+```{r, fig.width = 9}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  group = "sex",
+  display = "frequency",
+  state = "All",
+  state_labels = states,
+  labels = labels,
+  freq_args = list(
+    bins = 40,
+    groups = 5,
+    colours = grDevices::hcl.colors(5, palette = "Plasma")
+  ),
+  x_lab = "5-year risk without the PRS",
+  y_lab = "5-year risk with the PRS",
+  facet_args = list(nrow = 1),
+  theme = theme_cpmeval(grid = "XY", strip_fill = "gray85")
+) |>
+  add_quantreg_lines(taus = c(0.25, 0.5, 0.75), knots = 4, colour = "black")
+```
+
+Styled points and reference line in a bordered panel.
+
+```{r}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  group = "Overall",
+  state = "All",
+  state_labels = states,
+  labels = labels,
+  point_args = list(
+    colour = "grey20",
+    fill = "white",
+    alpha = 0.6,
+    size = 1.2,
+    shape = 21,
+    stroke = 0.3
+  ),
+  ref_args = list(
+    linetype = "solid",
+    linewidth = 0.3,
+    colour = "red"
+  ),
+  theme = theme_cpmeval(
+    grid = "XY",
+    strip_fill = "gray85",
+    border = TRUE
+  )
+)
+```
+
+## Change in risk against a predictor
+
+The change in risk from adding the score, against the score.
+
+```{r}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  what = "difference", # the change in risk
+  covariate = "prs", # against the score
+  data = cvd,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels,
+  theme = theme_cpmeval(grid = "XY", strip_fill = "gray85")
+)
+```
+
+The change from the interaction model, against age, by sex.
+
+```{r, fig.width = 9}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS×age",
+  what = "difference",
+  covariate = "age",
+  data = cvd,
+  group = "sex",
+  display = "frequency",
+  state = "All",
+  state_labels = states,
+  labels = labels,
+  freq_args = list(bins = 30),
+  facet_args = list(nrow = 1),
+  theme = theme_cpmeval(grid = "XY", strip_fill = "gray85")
+) |>
+  add_quantreg_lines(
+    taus = c(0.25, 0.5, 0.75),
+    colour = "black",
+    linetype = "dashed"
+  )
+```

@@ -1,0 +1,256 @@
+---
+title: "Evaluating and validating models with multiply imputed data"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Every evaluation and validation in cpmeval takes the imputations of
+`Hmisc::aregImpute()` or `mice::mice()` through `imputation`. With
+`fitting_data = TRUE`, each model is refitted on every completed dataset
+and evaluated on it, and the results are averaged over the datasets. A
+validation runs on every completed dataset and averages the corrected
+estimates and their limits. The refits of each
+model are pooled by `Hmisc::fit.mult.impute()` into one model to report and
+predict from.
+
+## Fit the models
+
+```{r, child = "../children/_imputation.Rmd"}
+```
+
+## Performance
+
+The models refitted and evaluated on every completed dataset.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd, # the cohort with its missing values
+  imputation = imputation,
+  tau = 5,
+  thresholds = seq(0, 0.15, by = 0.005),
+  reference = "Clinical",
+  by = "sex",
+  fitting_data = TRUE # refit on each dataset
+)
+```
+
+The performance averaged over the completed datasets.
+
+```{r}
+tabulate_performance(x = performance, labels = labels)
+```
+
+`imputation` shows one completed dataset in place of the average.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  group = "Overall",
+  imputation = 3, # the third completed dataset only
+  labels = labels
+)
+```
+
+## Calibration curves
+
+The calibration curves averaged over the completed datasets.
+
+```{r}
+plot_calibration(
+  x = performance,
+  group = "Overall",
+  labels = labels
+)
+```
+
+Those of the third completed dataset.
+
+```{r}
+plot_calibration(
+  x = performance,
+  group = "Overall",
+  imputation = 3,
+  labels = labels
+)
+```
+
+## Optimism-corrected performance
+
+A bootstrap validation on every completed dataset, averaged.
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  imputation = imputation,
+  tau = 5,
+  metrics = c("auc", "slope", "ici", "ipa"),
+  thresholds = c(0.05, 0.10),
+  reference = "Clinical",
+  B = 20, # resamples on each completed dataset
+  seed = 2026,
+  show_progress = FALSE
+)
+```
+
+The corrected performance.
+
+```{r}
+tabulate_performance(x = validation, labels = labels)
+```
+
+## Decision curves
+
+The averaged decision curves.
+
+```{r}
+plot_dca(x = performance, group = "Overall", per = 1000, labels = labels)
+```
+
+The net benefits at 5% and 10%.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "dca",
+  group = "Overall",
+  thresholds = c(0.05, 0.10),
+  metrics = c("net_benefit", "net_benefit_difference"),
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  fmt = 1,
+  labels = labels
+)
+```
+
+## Reclassification
+
+People are classified on their mean risk over the completed datasets.
+
+```{r}
+reclassification <- eval_reclassification(
+  x = performance,
+  reference = "Clinical",
+  thresholds = c(0.05, 0.10),
+  category_labels = c("Low", "Intermediate", "High"),
+  data = cvd,
+  cr_status = "cause",
+  profile_vars = c("age", "prs")
+)
+```
+
+The observed risk and profile of each movement.
+
+```{r, fig.width = 11, fig.height = 11}
+plot_movements(
+  x = reclassification,
+  group = "Overall",
+  state_labels = c(
+    Event = "CVD",
+    "No event" = "No CVD",
+    Competing = "Death from another cause"
+  ),
+  labels = labels
+)
+```
+
+## Predicted risks
+
+The outcome states in words.
+
+```{r}
+states <- c(All = "Everyone", Event = "CVD", "No event" = "No CVD")
+```
+
+Each person's mean risk over the completed datasets, by outcome.
+
+```{r}
+plot_risk_distribution(
+  x = performance,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels
+)
+```
+
+The change in risk from adding the score, against blood pressure.
+
+```{r}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  what = "difference",
+  covariate = "sbp",
+  data = cvd,
+  imputed = imputation, # mean imputed sbp
+  group = "Overall",
+  display = "frequency",
+  state = "All",
+  state_labels = states,
+  labels = labels
+)
+```
+
+## Subgroups formed from imputed values
+
+A function that adds a hypertension group to a completed dataset.
+
+```{r}
+add_hypertension <- function(completed) {
+  completed$hypertension <- factor(
+    completed$sbp >= 140,
+    levels = c(FALSE, TRUE),
+    labels = c("Below 140 mmHg", "140 mmHg or more")
+  )
+  completed
+}
+```
+
+`dtrans` applies it to every completed dataset before the evaluation.
+
+```{r}
+by_blood_pressure <- eval_performance(
+  model = models,
+  data = cvd,
+  imputation = imputation,
+  dtrans = add_hypertension,
+  tau = 5,
+  metrics = c("auc", "ipa"),
+  by = "hypertension",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The performance in each group.
+
+```{r}
+tabulate_performance(
+  x = by_blood_pressure,
+  labels = c(labels, hypertension = "Systolic blood pressure")
+)
+```
+
+## Pooled models
+
+`pooled_models` holds each model pooled over its refits, which can be
+passed as `model` again.
+
+```{r}
+performance$pooled_models[["Clinical+PRS"]] |> coef() |> exp()
+```

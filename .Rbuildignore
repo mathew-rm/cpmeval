@@ -1,0 +1,13 @@
+^cpmeval\.Rproj$
+^\.Rproj\.user$
+^LICENSE\.md$
+^README\.Rmd$
+^dev$
+^\.github$
+^data-raw$
+^vignettes/articles$
+^doc$
+^Meta$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$

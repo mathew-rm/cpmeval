@@ -1,0 +1,146 @@
+---
+title: "Checking proportional hazards"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+`eval_ph()` runs `survival::cox.zph()`: it tests whether each term's scaled
+Schoenfeld residuals change with time, with a global test of each model
+(Grambsch and Therneau 1994). A small p-value is evidence that the term's
+hazard ratio changes over follow-up.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Tests
+
+The tests of each term and the global test, on the Kaplan-Meier scale of
+time.
+
+```{r}
+ph <- eval_ph(model = models)
+```
+
+The tests of every model.
+
+```{r}
+tabulate_ph(x = ph, labels = labels)
+```
+
+The tests on untransformed time, which weights late events more.
+
+```{r}
+untransformed <- eval_ph(
+  model = models,
+  transform = "identity"
+)
+```
+
+Their table.
+
+```{r}
+tabulate_ph(x = untransformed, labels = labels)
+```
+
+One test per coefficient, so a spline has one per coefficient.
+
+```{r}
+by_coefficient <- eval_ph(
+  model = models,
+  terms = FALSE,
+  global = FALSE # without the global test
+)
+```
+
+Their table.
+
+```{r}
+tabulate_ph(x = by_coefficient, labels = labels)
+```
+
+`singledf = TRUE` tests a term of several coefficients with one degree of
+freedom.
+
+```{r}
+single <- eval_ph(
+  model = models,
+  singledf = TRUE
+)
+```
+
+Their table.
+
+```{r}
+tabulate_ph(x = single, labels = labels)
+```
+
+## Residuals
+
+A flat smooth of the scaled Schoenfeld residuals means a constant hazard
+ratio.
+
+```{r, fig.width = 10.5, fig.height = 13}
+plot_ph(
+  x = ph,
+  model = "Clinical+PRS×age",
+  labels = labels,
+  facet_args = list(ncol = 3)
+)
+```
+
+Two terms, without the tests, on an axis covering every residual.
+
+```{r, fig.width = 9, fig.height = 3.5}
+plot_ph(
+  x = ph,
+  model = "Clinical+PRS×age",
+  terms = c("age", "prs"),
+  annotation = "none", # without the tests
+  y_range = "all", # the y axis covering every residual
+  labels = labels,
+  facet_args = list(nrow = 1)
+)
+```
+
+A stiffer smooth with 90% bands, and styled points and lines.
+
+```{r, fig.width = 9, fig.height = 3.5}
+plot_ph(
+  x = ph,
+  model = "Clinical+PRS×age",
+  terms = c("age", "prs"),
+  labels = labels,
+  df = 3, # a stiffer smooth
+  conf_level = 0.90,
+  n_points = 60,
+  digits = 1,
+  p_digits = 2,
+  point_args = list(size = 0.4, alpha = 0.3),
+  ci_args = list(alpha = 0.3),
+  curve_linewidth = 1,
+  ref_args = list(linetype = "dotted", linewidth = 0.6, colour = "red"),
+  x_breaks = 2,
+  x_lab = "Years",
+  facet_args = list(nrow = 1)
+)
+```
+
+## Reference
+
+Grambsch PM, Therneau TM (1994). Proportional hazards tests and diagnostics
+based on weighted residuals. *Biometrika*, 81, 515–526.
+<https://doi.org/10.1093/biomet/81.3.515>

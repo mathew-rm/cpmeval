@@ -1,0 +1,554 @@
+---
+title: "Reproducing cpmeval's results with other packages"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Each section below computes a result with cpmeval and with the package it
+was modelled on, for the same model and data, and puts the two side by
+side. Variable names start with the package that produced the result, such
+as `cpmeval_c` and `survival_c`.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+The comparisons use the clinical model and the model with the score.
+
+```{r}
+models <- models[c("Clinical", "Clinical+PRS")]
+```
+
+The other packages need the rows with a missing predictor removed
+beforehand, and each model's predicted 5-year risk.
+
+```{r}
+risks <- na_omit(cvd, cols = c("smoking", "sbp", "tc_hdl", "seifa")) # complete rows
+risks[,
+  clinical := predict_risk(model = models$Clinical, data = risks, tau = 5)
+]
+risks[,
+  with_prs := predict_risk(
+    model = models[["Clinical+PRS"]],
+    data = risks,
+    tau = 5
+  )
+]
+```
+
+cpmeval evaluates the two models once.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("harrell_c", "auc", "brier", "ipa"),
+  thresholds = c(0.05, 0.10, 0.15),
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+estimates <- extract_data(x = performance, what = "estimates")
+```
+
+A small function picks out one metric, one value per model.
+
+```{r}
+cpmeval_value <- function(id) fsubset(estimates, metric_id == id)$estimate
+```
+
+## Harrell's C, with survival
+
+`survival::concordance()` with follow-up truncated at 5 years (`ymax = 5`),
+counting a pair as concordant when the higher risk has the earlier event
+(`reverse = TRUE`).
+
+```{r}
+survival_c <- c(
+  concordance(
+    Surv(time, status) ~ clinical,
+    data = risks,
+    reverse = TRUE,
+    ymax = 5
+  )$concordance,
+  concordance(
+    Surv(time, status) ~ with_prs,
+    data = risks,
+    reverse = TRUE,
+    ymax = 5
+  )$concordance
+)
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  model = names(models),
+  cpmeval_c = cpmeval_value("harrell_c"),
+  survival_c = survival_c
+)
+```
+
+## AUC, Brier score and IPA, with riskRegression
+
+`riskRegression::Score()` at 5 years.
+
+```{r}
+score <- riskRegression::Score(
+  list(Clinical = risks$clinical, "Clinical+PRS" = risks$with_prs),
+  formula = Surv(time, status) ~ 1,
+  data = risks,
+  times = 5,
+  metrics = c("auc", "brier"),
+  summary = "ipa",
+  se.fit = FALSE,
+  conf.int = FALSE,
+  contrasts = FALSE
+)
+riskRegression_brier <- qDT(score$Brier$score) |> fsubset(model != "Null model")
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  model = names(models),
+  cpmeval_auc = cpmeval_value("auc"),
+  riskRegression_auc = score$AUC$score$AUC,
+  cpmeval_brier = cpmeval_value("brier"),
+  riskRegression_brier = riskRegression_brier$Brier,
+  cpmeval_ipa = cpmeval_value("ipa"),
+  riskRegression_ipa = riskRegression_brier$IPA
+)
+```
+
+## R², D, U, Q, g and the calibration slope, with rms
+
+The model with the score refitted with `cph()`, which both packages take.
+
+```{r}
+cph_fit <- cph(
+  Surv(time, status) ~ rcs(age, 4) +
+    sex +
+    smoking +
+    rcs(sbp, 4) +
+    rcs(tc_hdl, 4) +
+    diabetes +
+    bp_lowering +
+    lipid_lowering +
+    af +
+    seifa +
+    prs,
+  data = cvd,
+  x = TRUE,
+  y = TRUE,
+  surv = TRUE
+)
+```
+
+The apparent values of `rms::validate()`, which do not depend on the
+resamples.
+
+```{r}
+set.seed(2026)
+rms_metrics <- validate(cph_fit, B = 2)[, "index.orig"] # apparent values only
+```
+
+rms uses the whole follow-up, so cpmeval's `tau` is the end of follow-up,
+10 years.
+
+```{r}
+cpmeval_metrics <- eval_performance(
+  model = list(cph = cph_fit),
+  data = cvd,
+  tau = 10,
+  metrics = c("dxy", "r2_nag", "slope", "d", "u", "q", "g"),
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  metric = names(rms_metrics),
+  cpmeval = extract_data(x = cpmeval_metrics, what = "estimates")$estimate,
+  rms = rms_metrics
+)
+```
+
+A logistic regression of the 5-year outcome, fitted with `lrm()`.
+
+```{r}
+lrm_fit <- lrm(
+  cvd_5y ~ rcs(age, 4) +
+    sex +
+    smoking +
+    rcs(sbp, 4) +
+    rcs(tc_hdl, 4) +
+    diabetes +
+    bp_lowering +
+    lipid_lowering +
+    af +
+    seifa +
+    prs,
+  data = cvd,
+  x = TRUE,
+  y = TRUE
+)
+```
+
+Its apparent values from `rms::validate()`, without its Emax, which is 0
+in the fitting data.
+
+```{r}
+set.seed(2026)
+rms_metrics <- validate(lrm_fit, B = 2)[, "index.orig"]
+rms_metrics <- rms_metrics[names(rms_metrics) != "Emax"]
+```
+
+The same metrics from cpmeval.
+
+```{r}
+cpmeval_metrics <- eval_performance(
+  model = list(lrm = lrm_fit),
+  data = cvd,
+  metrics = c(
+    "dxy",
+    "r2_nag",
+    "recal_intercept",
+    "slope",
+    "d",
+    "u",
+    "q",
+    "brier",
+    "g",
+    "gp"
+  ),
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  metric = names(rms_metrics),
+  cpmeval = extract_data(x = cpmeval_metrics, what = "estimates")$estimate,
+  rms = rms_metrics
+)
+```
+
+The calibration metrics of `rms::val.prob()`, from the lowess calibration
+curve.
+
+```{r}
+rms_calibration <- val.prob(
+  plogis(lrm_fit$linear.predictors),
+  lrm_fit$y,
+  pl = FALSE
+)
+```
+
+The same metrics from cpmeval.
+
+```{r}
+cpmeval_calibration <- eval_performance(
+  model = list(lrm = lrm_fit),
+  data = cvd,
+  metrics = c("ici", "e90", "emax"),
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  metric = c("ICI (Eavg)", "E90", "Emax"),
+  cpmeval = extract_data(x = cpmeval_calibration, what = "estimates")$estimate,
+  rms = rms_calibration[c("Eavg", "E90", "Emax")]
+)
+```
+
+## Net benefit, with dcurves
+
+`dcurves::dca()` at 5 years.
+
+```{r}
+dcurves_nb <- dcurves::dca(
+  Surv(time, status) ~ clinical + with_prs,
+  data = risks,
+  time = 5,
+  thresholds = c(0.05, 0.10, 0.15),
+  label = list(clinical = "Clinical", with_prs = "Clinical+PRS")
+)
+dcurves_nb <- qDT(dcurves_nb$dca) |>
+  fselect(model = label, threshold, dcurves_nb = net_benefit)
+```
+
+cpmeval's net benefits, with Treat All and Treat None.
+
+```{r}
+cpmeval_nb <- extract_data(x = performance, what = "dca")
+cpmeval_nb <- fsubset(
+  cpmeval_nb,
+  measure == "net_benefit",
+  model,
+  threshold,
+  cpmeval_nb = estimate
+)
+```
+
+The two side by side, matched by model and threshold.
+
+```{r}
+join(
+  cpmeval_nb,
+  dcurves_nb,
+  on = c("model", "threshold"),
+  how = "inner",
+  verbose = FALSE
+)
+```
+
+## Integrated weighted expected cost, with JMbayes2
+
+The weight of the thresholds.
+
+```{r}
+weight <- beta_weight(interval = c(0.05, 0.10), mode = 0.08)
+```
+
+cpmeval's IWEC of the model with the score, with each kind of censoring
+weights.
+
+```{r}
+cpmeval_iwec <- sapply(c("ipcw", "model-based"), function(censoring) {
+  iwec <- eval_performance(
+    model = models["Clinical+PRS"],
+    data = cvd,
+    tau = 5,
+    metrics = "iwec",
+    threshold_weight = weight,
+    iwec_censoring = censoring,
+    fitting_data = TRUE,
+    calibration_curve = FALSE
+  )
+  extract_data(x = iwec, what = "estimates")$estimate
+})
+```
+
+`JMbayes2::tvIWEC()` with the same weight.
+
+```{r}
+JMbayes2_iwec <- sapply(c("IPCW", "model-based"), function(censoring) {
+  JMbayes2::tvIWEC(
+    models[["Clinical+PRS"]],
+    newdata = risks,
+    Tstart = 0,
+    Thoriz = 5,
+    type_weights = censoring,
+    shape1 = weight$shapes[1],
+    shape2 = weight$shapes[2]
+  )$metric
+})
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  censoring_weights = c("Inverse probability of censoring", "Model-based"),
+  cpmeval_iwec = cpmeval_iwec,
+  JMbayes2_iwec = JMbayes2_iwec
+)
+```
+
+With inverse probability of censoring weights the two differ in the sixth
+decimal. cpmeval reads the probability of remaining uncensored just before
+each event time, as `riskRegression::Score()` does for the Brier score,
+and JMbayes2 reads it at the event time. With model-based weights, cpmeval
+reads each censored row at its own censoring time, whereas JMbayes2 0.6-6
+reads every censored row at the first censored row's time.
+
+## Tests of the predictors, with survival and rms
+
+The likelihood-ratio test of the two nested models from `anova()`.
+
+```{r}
+survival_lr <- anova(models$Clinical, models[["Clinical+PRS"]])
+```
+
+cpmeval's likelihood-ratio test of the score.
+
+```{r}
+cpmeval_lr <- eval_anova(model = models, data = cvd) |>
+  extract_data(what = "anova")
+cpmeval_lr <- fsubset(cpmeval_lr, model == "Clinical+PRS" & variable == "prs")
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  package = c("cpmeval", "survival"),
+  statistic = c(cpmeval_lr$statistic, survival_lr$Chisq[2]),
+  df = c(cpmeval_lr$df, survival_lr$Df[2]),
+  p_value = c(cpmeval_lr$p.value, survival_lr[["Pr(>|Chi|)"]][2])
+)
+```
+
+cpmeval's Wald tests of each predictor and its nonlinear terms.
+
+```{r}
+cpmeval_wald <- eval_anova(
+  model = list(cph = cph_fit),
+  data = cvd,
+  test = "Chisq"
+) |>
+  extract_data(what = "anova")
+```
+
+The same tests from `rms::anova()`.
+
+```{r}
+rms_wald <- anova(cph_fit)
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  term = cpmeval_wald$term,
+  cpmeval_statistic = cpmeval_wald$statistic,
+  rms_statistic = rms_wald[, "Chi-Square"],
+  cpmeval_df = cpmeval_wald$df,
+  rms_df = rms_wald[, "d.f."]
+)
+```
+
+## Partial effects, with rms
+
+cpmeval's partial effect of age on the log odds.
+
+```{r}
+cpmeval_effects <- eval_effects(model = list(lrm = lrm_fit), data = cvd)
+cpmeval_age <- fsubset(cpmeval_effects$partial, variable == "age")
+```
+
+The same effect from `rms::Predict()`, centred at the reference value.
+
+```{r}
+distribution <- datadist(cvd)
+options(datadist = distribution)
+lrm_fit <- update(lrm_fit)
+rms_age <- Predict(
+  lrm_fit,
+  age = as.numeric(cpmeval_age$value),
+  ref.zero = TRUE
+)
+```
+
+The two side by side at three ages.
+
+```{r}
+data.table(
+  age = as.numeric(cpmeval_age$value),
+  cpmeval_log_odds = cpmeval_age$estimate,
+  rms_log_odds = rms_age$yhat
+)[c(1, 50, 100)]
+```
+
+The odds ratios between quartiles from `summary()` of rms.
+
+```{r}
+rms_summary <- summary(lrm_fit)
+rms_summary <- rms_summary[rownames(rms_summary) == " Odds Ratio", ]
+```
+
+cpmeval's odds ratios beside them.
+
+```{r}
+cpmeval_summary <- fsubset(
+  cpmeval_effects$summary,
+  variable %in% c("age", "sbp", "tc_hdl", "prs")
+)
+data.table(
+  predictor = cpmeval_summary$variable,
+  cpmeval_odds_ratio = cpmeval_summary$ratio,
+  rms_odds_ratio = rms_summary[1:4, "Effect"]
+)
+```
+
+## Proportional hazards, with survival
+
+cpmeval's tests of proportional hazards.
+
+```{r}
+cpmeval_ph <- eval_ph(model = models[["Clinical+PRS"]])$tests
+```
+
+The same tests from `survival::cox.zph()`.
+
+```{r}
+survival_ph <- cox.zph(models[["Clinical+PRS"]])$table
+```
+
+The two side by side.
+
+```{r}
+data.table(
+  term = cpmeval_ph$term,
+  cpmeval_statistic = cpmeval_ph$statistic,
+  survival_statistic = survival_ph[, "chisq"]
+)
+```
+
+## Cumulative incidence, with survival and cmprsk
+
+cpmeval's cumulative incidence of each cause at 5 years.
+
+```{r}
+cpmeval_incidence <- eval_survival(
+  data = cvd,
+  time = "time",
+  status = "cause",
+  tau = 5
+) |>
+  extract_data(what = "estimates")
+```
+
+The Aalen-Johansen estimates of survival and of cmprsk.
+
+```{r}
+survival_incidence <- summary(
+  survfit(Surv(time, factor(cause)) ~ 1, data = cvd),
+  times = 5
+)
+cmprsk_incidence <- cmprsk::timepoints(
+  cmprsk::cuminc(cvd$time, cvd$cause),
+  5
+)$est
+```
+
+The three side by side.
+
+```{r}
+data.table(
+  cause = c("Cardiovascular event", "Death from another cause"),
+  cpmeval = cpmeval_incidence$estimate,
+  survival = as.numeric(survival_incidence$pstate[, 2:3]),
+  cmprsk = as.numeric(cmprsk_incidence)
+)
+```

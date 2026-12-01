@@ -1,0 +1,175 @@
+---
+title: "Evaluating model performance"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+`eval_performance()` measures discrimination, calibration and overall
+accuracy, in the whole cohort and in subgroups, each subgroup evaluated as
+data of its own. `?performance_metrics` describes every metric.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Performance
+
+The models evaluated with the default metrics, in the whole cohort and by
+sex.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  reference = "Clinical", # differences from the clinical model
+  added_value = TRUE, # fractions of new information
+  by = "sex",
+  fitting_data = TRUE # the data the models were fitted on
+)
+performance
+```
+
+The table of every metric, model and group.
+
+```{r}
+tabulate_performance(x = performance, labels = labels)
+```
+
+The same table with the groups across.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  labels = labels,
+  shape = term ~ group_var + group + model # change table layout
+)
+```
+
+`metrics = "all"` computes every metric.
+
+```{r}
+everything <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "all", # every metric, not the default set
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+Its table.
+
+```{r}
+tabulate_performance(x = everything, labels = labels)
+```
+
+## Differences between models
+
+Each model's difference from the clinical model.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "comparisons",
+  group = "Overall",
+  labels = labels
+)
+```
+
+The fractions of new information.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "added_value",
+  group = "Overall",
+  labels = labels
+)
+```
+
+The differences with the groups side by side.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "comparisons",
+  metrics = c("auc", "harrell_c", "ipa"),
+  shape = term ~ group, # the groups side by side
+  labels = labels
+)
+```
+
+## Censoring that depends on the predictors
+
+`cens_formula` estimates the probability of remaining uncensored, which
+weights the AUC, Brier score, IPA and calibration curves, from a Cox model
+in place of the Kaplan-Meier estimate.
+
+```{r}
+censoring_model <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "brier", "ipa"),
+  cens_formula = ~ age + sex, # censoring modelled on age and sex
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The metrics with these weights.
+
+```{r}
+tabulate_performance(x = censoring_model, labels = labels)
+```
+
+## New data
+
+Without `fitting_data = TRUE`, `data` are new data, and `subset` evaluates
+some of their rows.
+
+```{r}
+older <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "oe", "slope", "ipa"),
+  subset = cvd$age >= 60, # people aged 60 or more
+  calibration_curve = FALSE
+)
+```
+
+The performance in the people aged 60 or more.
+
+```{r}
+tabulate_performance(x = older, labels = labels)
+```
+
+## The values behind the results
+
+`extract_data()` returns the estimates.
+
+```{r}
+extract_data(x = performance, what = "estimates") |> head()
+```
+
+And each person's risk under each model.
+
+```{r}
+extract_data(x = performance, what = "predictions") |> head()
+```

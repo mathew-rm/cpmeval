@@ -1,0 +1,181 @@
+---
+title: "Checking the stability of predictions"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Each model refitted in a bootstrap resample predicts a risk for every
+person. A wide spread between the refitted models means that a person's
+risk depends on the sample the model happened to be fitted on.
+`plot_instability()` draws the five plots of this spread proposed by Riley
+and Collins (2023), which pminternal draws for logistic models, for Cox and
+logistic models, overall and in subgroups.
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Validation with the resamples kept
+
+`keep_bootstrap = TRUE` keeps the refitted risks of each resample.
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = c("auc", "slope", "ici"),
+  thresholds = seq(0, 0.15, by = 0.005),
+  by = "sex",
+  B = 20,
+  seed = 2026,
+  keep_bootstrap = TRUE, # each refitted model's predictions and curves
+  show_progress = FALSE
+)
+
+extract_data(x = validation, what = "bootstrap_risks") |> head()
+```
+
+## Prediction instability
+
+Each person's refitted risks against their original risk.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "prediction",
+  model = "Clinical+PRS×age",
+  group = "Overall"
+)
+```
+
+The same by sex.
+
+```{r, fig.width = 9}
+plot_instability(
+  x = validation,
+  what = "prediction",
+  model = "Clinical+PRS×age",
+  group = "sex",
+  labels = labels,
+  facet_args = list(nrow = 1)
+)
+```
+
+A dot per person, with lines around 90% of the refitted risks.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "prediction",
+  model = "Clinical+PRS×age",
+  group = "Overall",
+  display = "points", # a dot per person
+  point_args = list(colour = "grey30", alpha = 0.1, size = 0.3),
+  range_level = 0.90, # lines around 90% of the refitted risks
+  range_args = list(linetype = "dashed", linewidth = 0.6, colour = "red"),
+  x_lab = "Original risk",
+  y_lab = "Refitted risks"
+)
+```
+
+## MAPE instability
+
+Each person's mean absolute difference between the refitted and original risks.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "mape",
+  model = "Clinical+PRS×age",
+  group = "Overall"
+)
+```
+
+The same by sex, with the average written.
+
+```{r, fig.width = 9}
+plot_instability(
+  x = validation,
+  what = "mape",
+  model = "Clinical+PRS×age",
+  group = "sex",
+  labels = labels,
+  freq_args = list(bins = 40, groups = 4, colours = c("grey80", "black")),
+  annotate = TRUE, # the mean absolute difference written
+  facet_args = list(nrow = 1)
+)
+```
+
+## Classification instability
+
+The share of refitted models that put each person on the other side of 10%.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "classification",
+  model = "Clinical+PRS×age",
+  group = "Overall",
+  threshold = 0.10
+)
+```
+
+## Calibration instability
+
+The calibration curve of each refitted model in the original data.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "calibration",
+  model = "Clinical+PRS×age",
+  group = "Overall"
+)
+```
+
+Thicker original curve, fainter refitted curves.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "calibration",
+  model = "Clinical+PRS×age",
+  group = "Overall",
+  curve_linewidth = 1,
+  bootstrap_args = list(alpha = 0.3, linewidth = 0.3) # fainter refitted curves
+)
+```
+
+## Decision curve instability
+
+The decision curve of each refitted model.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "dca",
+  model = "Clinical+PRS×age",
+  group = "Overall",
+  per = 1000
+)
+```
+
+## Reference
+
+Riley RD, Collins GS (2023). Stability of clinical prediction models
+developed using statistical or machine learning methods. *Biometrical
+Journal*, 65, e2200302. <https://doi.org/10.1002/bimj.202200302>

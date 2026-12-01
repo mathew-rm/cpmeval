@@ -1,0 +1,420 @@
+---
+title: "Evaluating models of binary outcomes"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Every function of cpmeval works with logistic models of a binary outcome
+as it does with Cox models. The models below are of a cardiovascular event
+within 5 years, `cvd_5y`. No one in `cvd` is censored before 5 years, and
+people who died of another cause before 5 years count as having no
+cardiovascular event.
+
+## What differs from a Cox model
+
+* There is no `tau`. The predicted risk is the probability of the outcome.
+* The metrics are those of a binary outcome, such as the AUC in place of
+  Harrell's C (`?performance_metrics`).
+* The default calibration smoother is lowess, as in `rms::val.prob()`.
+* The observed risk of a calibration curve or of a reclassification
+  movement is a proportion, not a Kaplan-Meier or Aalen-Johansen estimate.
+* There are two outcome states, event and no event, and no one is censored.
+* Effects are odds ratios.
+
+## Models
+
+```{r}
+library(cpmeval)
+library(rms)
+library(data.table)
+library(collapse)
+```
+
+The three logistic models of a cardiovascular event within 5 years.
+
+```{r}
+cvd <- qDT(cvd)
+clinical <- glm(
+  cvd_5y ~ rcs(age, 4) +
+    sex +
+    smoking +
+    rcs(sbp, 4) +
+    rcs(tc_hdl, 4) +
+    diabetes +
+    bp_lowering +
+    lipid_lowering +
+    af +
+    seifa,
+  family = binomial,
+  data = cvd,
+  x = TRUE # the design matrix, which cpmeval uses
+)
+models <- list(
+  Clinical = clinical,
+  "Clinical+PRS" = update(clinical, . ~ . + prs),
+  "Clinical+PRS×age" = update(clinical, . ~ . + prs + prs %ia% age)
+)
+```
+
+The variables, groups and outcome states in words.
+
+```{r}
+labels <- c(
+  age = "Age",
+  sex = "Sex",
+  smoking = "Smoking",
+  sbp = "Systolic blood pressure",
+  tc_hdl = "Total to HDL cholesterol ratio",
+  diabetes = "Diabetes",
+  bp_lowering = "Blood pressure-lowering medicine",
+  lipid_lowering = "Lipid-lowering medicine",
+  af = "Atrial fibrillation",
+  seifa = "IRSD quintile",
+  prs = "Polygenic risk score",
+  Overall = "Whole cohort"
+)
+states <- c(All = "Everyone", Event = "CVD", "No event" = "No CVD")
+```
+
+## Performance
+
+The models evaluated in the whole cohort and by sex, without `tau`.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  thresholds = seq(0, 0.15, by = 0.005), # decision curves
+  reference = "Clinical",
+  added_value = TRUE,
+  by = "sex",
+  fitting_data = TRUE
+)
+```
+
+Each model's performance and its difference from the clinical model.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "comparisons",
+  model = c("Clinical", "Clinical+PRS", "Clinical+PRS×age"), # the reference too
+  group = "Overall",
+  estimate = c(
+    "Estimate (95% CI)" = "{model_estimate} ({model_conf.low} to {model_conf.high})"
+  ),
+  statistic = c(
+    "Difference (95% CI)" = "{estimate} ({conf.low} to {conf.high})"
+  ),
+  shape = term + model ~ statistic, # the models under each metric
+  labels = labels
+)
+```
+
+The fractions of new information.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "added_value",
+  group = "Overall",
+  labels = labels
+)
+```
+
+The AUC, Brier score and IPA in the whole cohort and by sex.
+
+```{r, fig.width = 10, fig.height = 9}
+plot_estimates(
+  x = performance,
+  metrics = c("auc", "brier", "ipa"),
+  group_layout = "rows",
+  labels = labels
+)
+```
+
+## Calibration and predictiveness curves
+
+Lowess calibration curves by sex, with the predicted risks and three
+metrics.
+
+```{r, fig.width = 9}
+plot_calibration(
+  x = performance,
+  group = "sex",
+  labels = labels,
+  facet_args = list(nrow = 1)
+) |>
+  add_distribution(outcome_labels = c(Event = "CVD", "Non-event" = "No CVD")) |>
+  add_metrics(metrics = c("auc", "ici", "slope"))
+```
+
+The predictiveness curves.
+
+```{r}
+plot_predictiveness(
+  x = performance,
+  group = "Overall",
+  shade = TRUE,
+  labels = labels
+)
+```
+
+## Decision curves
+
+The net benefit of each model, with its value at 10%.
+
+```{r}
+plot_dca(
+  x = performance,
+  group = "Overall",
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  labels = labels
+) |>
+  add_metrics(metrics = "net_benefit", thresholds = 0.10, transpose = TRUE)
+```
+
+The net benefits at 5% and 10%.
+
+```{r}
+tabulate_performance(
+  x = performance,
+  what = "dca",
+  group = "Overall",
+  thresholds = c(0.05, 0.10),
+  metrics = c("net_benefit", "net_benefit_difference", "test_tradeoff"),
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  fmt = 1,
+  labels = labels
+)
+```
+
+## Validation
+
+The outcome as a factor, to stratify the resamples by.
+
+```{r}
+cvd[, outcome := factor(cvd_5y, levels = 0:1, labels = c("No CVD", "CVD"))]
+```
+
+With a binary outcome, `boot_strata` keeps the numbers of events and
+non-events in every resample.
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  metrics = c("auc", "slope", "ici", "brier", "ipa"),
+  thresholds = seq(0, 0.15, by = 0.01),
+  reference = "Clinical",
+  B = 20,
+  boot_strata = "outcome", # the same numbers of events in each resample
+  seed = 2026,
+  keep_bootstrap = TRUE,
+  show_progress = FALSE
+)
+```
+
+The corrected performance.
+
+```{r}
+tabulate_performance(x = validation, labels = labels)
+```
+
+The prediction instability of the interaction model.
+
+```{r}
+plot_instability(
+  x = validation,
+  what = "prediction",
+  model = "Clinical+PRS×age",
+  labels = labels
+)
+```
+
+## Reclassification
+
+The movements between the risk categories.
+
+```{r}
+reclassification <- eval_reclassification(
+  x = performance,
+  reference = "Clinical",
+  thresholds = c(0.05, 0.10),
+  category_labels = c("Low", "Intermediate", "High"),
+  data = cvd,
+  profile_vars = c("age", "prs")
+)
+```
+
+The reclassification matrices by outcome.
+
+```{r}
+tabulate_reclassification(
+  x = reclassification,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels
+)
+```
+
+The observed risk of the people each model moves, from the proportions
+with the outcome.
+
+```{r, fig.width = 11, fig.height = 11}
+plot_movements(
+  x = reclassification,
+  group = "Overall",
+  state_labels = states,
+  labels = labels
+)
+```
+
+## Predicted risks
+
+The predicted risks by outcome.
+
+```{r}
+plot_risk_distribution(
+  x = performance,
+  group = "Overall",
+  state = c("Event", "No event"),
+  state_labels = states,
+  labels = labels
+)
+```
+
+Each person's risk from the model with the score against the clinical
+model.
+
+```{r}
+plot_risk_scatter(
+  x = performance,
+  reference = "Clinical",
+  model = "Clinical+PRS",
+  group = "Overall",
+  display = "frequency",
+  state = "All",
+  thresholds = c(0.05, 0.10),
+  state_labels = states,
+  labels = labels
+) |>
+  add_quantreg_lines()
+```
+
+## Predictor tests and effects
+
+The tests of each predictor.
+
+```{r}
+importance <- eval_anova(model = models, data = cvd)
+```
+
+The predictors ranked by χ² minus its degrees of freedom.
+
+```{r, fig.height = 11}
+plot_anova(x = importance, labels = labels)
+```
+
+The effects of the predictors.
+
+```{r}
+effects <- eval_effects(model = models, data = cvd)
+```
+
+Their odds ratios.
+
+```{r}
+tabulate_effects(x = effects, labels = labels)
+```
+
+The odds ratio of the score at three ages, from the interaction model.
+
+```{r}
+eval_effects(
+  model = models["Clinical+PRS×age"],
+  data = cvd,
+  variables = "prs",
+  at = list(age = c(40, 55, 70)) # the odds ratio of the score at each age
+) |>
+  tabulate_effects(labels = labels)
+```
+
+The effects on the probability scale.
+
+```{r}
+probabilities <- eval_effects(
+  model = models,
+  data = cvd,
+  variables = c("age", "sbp", "prs"),
+  scale = "risk" # the probability of the outcome
+)
+```
+
+Their curves.
+
+```{r}
+plot_effects(
+  x = probabilities,
+  labels = labels,
+  facet_args = list(labeller = ggplot2::label_wrap_gen(width = 20))
+)
+```
+
+## rms fits
+
+The same models fitted with `lrm()`.
+
+```{r}
+lrm_models <- list(
+  Clinical = lrm(
+    cvd_5y ~ rcs(age, 4) +
+      sex +
+      smoking +
+      rcs(sbp, 4) +
+      rcs(tc_hdl, 4) +
+      diabetes +
+      bp_lowering +
+      lipid_lowering +
+      af +
+      seifa,
+    data = cvd,
+    x = TRUE,
+    y = TRUE
+  )
+)
+lrm_models[["Clinical+PRS"]] <- update(lrm_models$Clinical, . ~ . + prs)
+```
+
+They are evaluated as the `glm()` fits are.
+
+```{r}
+lrm_performance <- eval_performance(
+  model = lrm_models,
+  data = cvd,
+  metrics = c("auc", "brier", "ipa"),
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+Their performance.
+
+```{r}
+tabulate_performance(x = lrm_performance, labels = labels)
+```

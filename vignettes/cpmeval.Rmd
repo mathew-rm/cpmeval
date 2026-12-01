@@ -1,0 +1,133 @@
+---
+title: "Get started with cpmeval"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get started with cpmeval}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+# the code runs only when the suggested packages this page uses are installed
+suggested <- c("khroma", "ggpp", "modelsummary")
+run <- all(vapply(suggested, requireNamespace, logical(1), quietly = TRUE))
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%",
+  eval = run
+)
+site <- "https://mathew-rm.github.io/cpmeval/articles/"
+if (run) {
+  # Paul Tol's bright palette
+  tol_pal <- khroma::color(palette = "bright")(7)
+  options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+}
+```
+
+This page runs the main steps once, on three Cox models of the simulated
+cohort `cvd`. The articles on the
+[package website](https://mathew-rm.github.io/cpmeval/) cover each task.
+
+## Fit the models
+
+```{r, child = "children/_setup.Rmd"}
+```
+
+## Performance
+
+The models evaluated in the whole cohort and by sex.
+
+```{r}
+performance <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  thresholds = c(0.05, 0.10), # decision curves at 5% and 10%
+  reference = "Clinical", # differences from the clinical model
+  by = "sex", # the whole cohort, then females and males
+  fitting_data = TRUE # the data the models were fitted on
+)
+```
+
+Their performance.
+
+```{r}
+tabulate_performance(x = performance, labels = labels)
+```
+
+Their calibration curves, with the predicted risks and calibration metrics.
+
+```{r}
+plot_calibration(
+  x = performance,
+  group = "Overall",
+  labels = labels
+) |>
+  add_distribution() |>
+  add_metrics()
+```
+
+## Optimism-corrected performance
+
+The models validated with 20 bootstrap resamples.
+
+```{r}
+validation <- validate_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  reference = "Clinical",
+  B = 20, # bootstrap resamples
+  seed = 2026,
+  show_progress = FALSE
+)
+```
+
+Their corrected performance.
+
+```{r}
+tabulate_performance(x = validation, labels = labels)
+```
+
+The corrected estimates and differences from the clinical model.
+
+```{r, fig.width = 10, fig.height = 7}
+plot_estimates(
+  x = validation,
+  metrics = c("auc", "harrell_c", "slope", "ici", "ipa"),
+  labels = labels
+)
+```
+
+## Where next
+
+| Question | Article |
+|---|---|
+| How well do the models predict, in the cohort and in subgroups? | [Evaluating model performance](`r site`evaluating-performance.html) |
+| How close are the predicted risks to the observed risks? | [Calibration curves](`r site`calibration-curves.html) |
+| How do I show estimates and differences in one figure? | [Estimates and differences](`r site`forest-plots-of-estimates.html) |
+| How widely does each model separate people? | [Predictiveness curves](`r site`predictiveness-curves.html) |
+| How optimistic is the apparent performance? | [Correcting performance for optimism](`r site`optimism-correction.html) |
+| How stable are each person's predicted risks? | [Checking the stability of predictions](`r site`prediction-stability.html) |
+| How do I run long validations? | [Parallel computing and long runs](`r site`parallel.html) |
+| Would using the models improve decisions? | [Decision curves and net benefit](`r site`decision-curves.html) |
+| What do the models' wrong decisions cost over the thresholds that matter? | [Expected cost and the IWEC](`r site`expected-cost.html) |
+| How do the models move people between risk categories? | [Reclassification](`r site`reclassification.html) |
+| How are the predicted risks distributed? | [Plotting the distribution of predicted risks](`r site`risk-distributions.html) |
+| How does each person's risk differ between the models? | [Comparing each person's predicted risks between models](`r site`comparing-risks.html) |
+| Which predictors matter, and how much? | [Testing predictors and their importance](`r site`predictor-importance.html) |
+| What is each predictor's effect? | [Summarising predictor effects](`r site`predictor-effects.html) |
+| Are the hazards proportional? | [Checking proportional hazards](`r site`proportional-hazards.html) |
+| What is the cohort's cumulative incidence? | [Estimating cumulative incidence](`r site`cumulative-incidence.html) |
+| What changes for a binary outcome? | [Evaluating models of binary outcomes](`r site`binary-outcomes.html) |
+| How do I use multiply imputed data? | [Evaluating and validating models with multiply imputed data](`r site`imputation-performance.html) and [Predictor tests, effects and proportional hazards with multiply imputed data](`r site`imputation-predictors.html) |
+| How do I format and save the tables? | [Tabulating results](`r site`tables.html) |
+| How do I change the look of the plots? | [Customising plots](`r site`customising-plots.html) |
+| How do I draw a forest plot of any estimates? | [Forest plot](`r site`plot-forest.html) |
+| How do I draw rainclouds or extended box plots of any variable? | [Raincloud plots](`r site`plot-raincloud.html) and [Extended box plots](`r site`plot-ebp.html) |
+| How does a whole study look? | [Case study: does a polygenic risk score improve prediction?](`r site`case-study.html) |
+| How does cpmeval compare with other packages? | [Why cpmeval: tasks compared across packages](`r site`why-cpmeval.html) |

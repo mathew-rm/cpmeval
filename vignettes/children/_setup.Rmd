@@ -1,0 +1,56 @@
+```{r, message = FALSE}
+library(cpmeval)
+library(survival)
+library(rms)
+library(data.table)
+library(collapse)
+```
+
+The clinical model, a Cox model of a first cardiovascular event.
+
+```{r}
+cvd <- qDT(cvd)
+clinical <- coxph(
+  Surv(time, status) ~ rcs(age, 4) +
+    sex +
+    smoking +
+    rcs(sbp, 4) +
+    rcs(tc_hdl, 4) +
+    diabetes +
+    bp_lowering +
+    lipid_lowering +
+    af +
+    seifa,
+  data = cvd,
+  x = TRUE # the design matrix, which cpmeval uses
+)
+```
+
+The three models, named as they appear in tables and plots.
+
+```{r}
+models <- list(
+  Clinical = clinical,
+  "Clinical+PRS" = update(clinical, . ~ . + prs),
+  "Clinical+PRS×age" = update(clinical, . ~ . + prs + prs %ia% age)
+)
+```
+
+The variables and groups in words.
+
+```{r}
+labels <- c(
+  age = "Age",
+  sex = "Sex",
+  smoking = "Smoking",
+  sbp = "Systolic blood pressure",
+  tc_hdl = "Total to HDL cholesterol ratio",
+  diabetes = "Diabetes",
+  bp_lowering = "Blood pressure-lowering medicine",
+  lipid_lowering = "Lipid-lowering medicine",
+  af = "Atrial fibrillation",
+  seifa = "IRSD quintile",
+  prs = "Polygenic risk score",
+  Overall = "Whole cohort"
+)
+```

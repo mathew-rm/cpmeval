@@ -1,0 +1,188 @@
+---
+title: "Decision curves and net benefit"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%"
+)
+# the website's colours: Paul Tol's bright palette
+tol_pal <- khroma::color(palette = "bright")(7)
+options(ggplot2.discrete.colour = tol_pal, ggplot2.discrete.fill = tol_pal)
+```
+
+Decision curve analysis asks whether treating the people whose predicted
+risk reaches a threshold leads to better decisions than treating everyone
+or no one, measured as net benefit (Vickers and Elkin 2006).
+
+## Fit the models
+
+```{r, child = "../children/_setup.Rmd"}
+```
+
+## Net benefit
+
+The net benefits at thresholds from 0 to 15%, in the whole cohort and by
+sex.
+
+```{r}
+utility <- eval_performance(
+  model = models,
+  data = cvd,
+  tau = 5,
+  metrics = "auc",
+  thresholds = seq(0, 0.15, by = 0.005), # decision curves at these thresholds
+  reference = "Clinical",
+  by = "sex",
+  fitting_data = TRUE,
+  calibration_curve = FALSE
+)
+```
+
+The decision curves of the models and of the reference strategies.
+
+```{r}
+plot_dca(x = utility, group = "Overall", per = 1000, labels = labels)
+```
+
+Each model's net benefit minus that of the clinical model.
+
+```{r}
+plot_dca(
+  x = utility,
+  group = "Overall",
+  measure = "net_benefit_difference", # each model minus the clinical model
+  per = 1000,
+  labels = labels
+)
+```
+
+The whole cohort and each sex, with the net benefit at 10% written.
+
+```{r, fig.width = 10, fig.height = 4}
+plot_dca(
+  x = utility,
+  group = c("Overall", "sex"),
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  labels = labels,
+  facet_args = list(nrow = 1)
+) |>
+  add_metrics(
+    metrics = "net_benefit",
+    thresholds = 0.10,
+    digits = 1,
+    model_wrap = 22
+  )
+```
+
+Smoothed curves, which change the curves drawn but not the values in the
+tables.
+
+```{r, fig.width = 10, fig.height = 4}
+plot_dca(
+  x = utility,
+  group = "sex",
+  references = c("Treat All", "Treat None"), # without Perfect
+  per = 1000,
+  smooth = TRUE, # loess-smoothed curves
+  span = 0.3,
+  ref_args = list(
+    linetype = c("Treat All" = "longdash", "Treat None" = "solid"),
+    linewidth = 0.4,
+    colour = "grey40"
+  ),
+  y_limits = c(-5, 120),
+  x_breaks = 0.05,
+  y_lab = "Net benefit per 1,000",
+  labels = labels,
+  facet_args = list(nrow = 1)
+)
+```
+
+## Test tradeoffs
+
+The test tradeoff is the number of people assessed with the model for one
+net true positive over the better reference strategy, and the incremental
+test tradeoff the same over the reference model.
+
+```{r}
+tabulate_performance(
+  x = utility,
+  what = "dca",
+  thresholds = c(0.05, 0.10),
+  metrics = c(
+    "net_benefit",
+    "net_benefit_difference",
+    "test_tradeoff",
+    "incremental_test_tradeoff"
+  ),
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  fmt = 1,
+  labels = labels,
+  shape = group + term ~ threshold + model # thresholds in columns
+)
+```
+
+## Net benefit for the untreated
+
+Net benefit for the untreated counts the people without the event spared
+treatment, net of the people with the event left untreated.
+
+```{r}
+plot_dca(
+  x = utility,
+  group = "Overall",
+  measure = "net_benefit_untreated",
+  per = 1000,
+  labels = labels
+)
+```
+
+Its values at 5% and 10%.
+
+```{r}
+tabulate_performance(
+  x = utility,
+  what = "dca",
+  group = "Overall",
+  thresholds = c(0.05, 0.10),
+  metrics = "net_benefit_untreated",
+  references = c("Treat All", "Treat None"),
+  per = 1000,
+  fmt = 1,
+  labels = labels
+)
+```
+
+## Standardised net benefit
+
+The standardised net benefit divides the net benefit by the observed risk,
+from 0 for treating no one to 1 for perfect prediction (Kerr et al. 2016).
+
+```{r, fig.width = 10, fig.height = 4}
+plot_dca(
+  x = utility,
+  group = c("Overall", "sex"),
+  measure = "standardised_net_benefit",
+  labels = labels,
+  facet_args = list(nrow = 1)
+)
+```
+
+## References
+
+Kerr KF, Brown MD, Zhu K, Janes H (2016). Assessing the clinical impact of
+risk prediction models with decision curves: guidance for correct
+interpretation and appropriate use. *Journal of Clinical Oncology*, 34,
+2534–2540. <https://doi.org/10.1200/JCO.2015.65.5654>
+
+Vickers AJ, Elkin EB (2006). Decision curve analysis: a novel method for
+evaluating prediction models. *Medical Decision Making*, 26, 565–574.
+<https://doi.org/10.1177/0272989X06295361>

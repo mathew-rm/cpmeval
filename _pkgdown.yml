@@ -1,0 +1,103 @@
+url: https://mathew-rm.github.io/cpmeval
+template:
+  bootstrap: 5
+
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+
+reference:
+- title: Models and data
+  contents:
+  - has_concept("models")
+- title: Performance and validation
+  contents:
+  - has_concept("performance")
+- title: Calibration, predictiveness and decision curves
+  contents:
+  - has_concept("calibration")
+- title: Estimates and differences
+  contents:
+  - has_concept("forest")
+- title: Predicted risks
+  contents:
+  - has_concept("risks")
+- title: Instability
+  contents:
+  - has_concept("instability")
+- title: Reclassification
+  contents:
+  - has_concept("reclassification")
+- title: Cumulative incidence
+  contents:
+  - has_concept("incidence")
+- title: Predictor tests, effects and proportional hazards
+  contents:
+  - has_concept("predictors")
+- title: Plots for any data
+  desc: Plots of any data frame, not only of cpmeval's results.
+  contents:
+  - has_concept("any-data")
+- title: Styling and saving plots
+  contents:
+  - has_concept("utilities")
+
+articles:
+- title: Performance
+  navbar: Performance
+  contents:
+  - articles/evaluating-performance
+  - articles/calibration-curves
+  - articles/forest-plots-of-estimates
+  - articles/predictiveness-curves
+- title: Validation
+  navbar: Validation
+  contents:
+  - articles/optimism-correction
+  - articles/prediction-stability
+  - articles/parallel
+- title: Clinical utility and reclassification
+  navbar: Clinical utility and reclassification
+  contents:
+  - articles/decision-curves
+  - articles/expected-cost
+  - articles/reclassification
+- title: Predicted risks
+  navbar: Predicted risks
+  contents:
+  - articles/risk-distributions
+  - articles/comparing-risks
+- title: Predictors
+  navbar: Predictors
+  contents:
+  - articles/predictor-importance
+  - articles/predictor-effects
+  - articles/proportional-hazards
+- title: Cohort, outcomes and missing data
+  navbar: Cohort, outcomes and missing data
+  contents:
+  - articles/cumulative-incidence
+  - articles/binary-outcomes
+  - articles/imputation-performance
+  - articles/imputation-predictors
+- title: Presenting results
+  navbar: Presenting results
+  contents:
+  - articles/tables
+  - articles/customising-plots
+- title: Plots for any data
+  navbar: Plots for any data
+  desc: Plots of any data frame, not only of cpmeval's results.
+  contents:
+  - articles/plot-forest
+  - articles/plot-raincloud
+  - articles/plot-ebp
+- title: Case study
+  navbar: Case study
+  contents:
+  - articles/case-study
+- title: About cpmeval
+  navbar: About cpmeval
+  contents:
+  - articles/why-cpmeval
+  - articles/reproducing-results
