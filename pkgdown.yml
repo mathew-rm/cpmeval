@@ -1,0 +1,36 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  articles/binary-outcomes: binary-outcomes.html
+  articles/calibration-curves: calibration-curves.html
+  articles/case-study: case-study.html
+  articles/comparing-risks: comparing-risks.html
+  cpmeval: cpmeval.html
+  articles/cumulative-incidence: cumulative-incidence.html
+  articles/customising-plots: customising-plots.html
+  articles/decision-curves: decision-curves.html
+  articles/evaluating-performance: evaluating-performance.html
+  articles/expected-cost: expected-cost.html
+  articles/forest-plots-of-estimates: forest-plots-of-estimates.html
+  articles/imputation-performance: imputation-performance.html
+  articles/imputation-predictors: imputation-predictors.html
+  articles/optimism-correction: optimism-correction.html
+  articles/parallel: parallel.html
+  articles/plot-ebp: plot-ebp.html
+  articles/plot-forest: plot-forest.html
+  articles/plot-raincloud: plot-raincloud.html
+  articles/prediction-stability: prediction-stability.html
+  articles/predictiveness-curves: predictiveness-curves.html
+  articles/predictor-effects: predictor-effects.html
+  articles/predictor-importance: predictor-importance.html
+  articles/proportional-hazards: proportional-hazards.html
+  articles/reclassification: reclassification.html
+  articles/reproducing-results: reproducing-results.html
+  articles/risk-distributions: risk-distributions.html
+  articles/tables: tables.html
+  articles/why-cpmeval: why-cpmeval.html
+last_built: 2026-12-01T12:30Z
+urls:
+  reference: https://mathew-rm.github.io/cpmeval/reference
+  article: https://mathew-rm.github.io/cpmeval/articles
