@@ -342,7 +342,10 @@
   defaults <- eval(formals(fun)[[arg]])
   named <- !length(x) || checkmate::test_names(names(x), type = "unique")
   if (!is.list(x) || !named) {
-    cli::cli_abort("{.arg {arg}} must be a list of named settings.", call = call)
+    cli::cli_abort(
+      "{.arg {arg}} must be a list of named settings.",
+      call = call
+    )
   }
   unknown <- setdiff(names(x), names(defaults))
   if (length(unknown)) {
@@ -631,16 +634,20 @@
       reason = "to use imputations made by mice.",
       call = call
     )
-    same_data <- NROW(imputation$data) == NROW(data) &&
-      setequal(names(imputation$data), names(data))
-  } else {
-    same_data <- imputation$n == NROW(data)
   }
-  if (!same_data) {
+  n_imputed <- if (inherits(imputation, "mids")) {
+    NROW(imputation$data)
+  } else {
+    imputation$n
+  }
+  if (n_imputed != NROW(data)) {
+    n_imputed <- .count(n_imputed)
+    n_data <- .count(NROW(data))
     cli::cli_abort(
       c(
         "{.arg imputation} was not made from {.arg data}.",
-        i = "Its rows (and for mice, its columns) must be those of {.arg data}."
+        "*" = "{.arg imputation} has {n_imputed} rows and {.arg data} has {n_data}.",
+        i = "Pass the data frame the imputations were made from."
       ),
       call = call
     )

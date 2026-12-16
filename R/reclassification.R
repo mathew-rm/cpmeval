@@ -694,7 +694,12 @@ eval_reclassification <- function(
 
   totals <- collapse::ss(grid, grid$movement == "All", c(keys, "state", "n"))
   data.table::setnames(totals, "n", "total")
-  grid <- collapse::join(x = grid, y = totals, on = c(keys, "state"), verbose = 0L)
+  grid <- collapse::join(
+    x = grid,
+    y = totals,
+    on = c(keys, "state"),
+    verbose = 0L
+  )
   data.table::set(
     grid,
     j = "percent",
@@ -723,7 +728,12 @@ eval_reclassification <- function(
   data.table::set(risks, j = "observed_risk", value = observed[1L, ])
   data.table::set(risks, j = "conf.low", value = observed[2L, ])
   data.table::set(risks, j = "conf.high", value = observed[3L, ])
-  grid <- collapse::join(x = grid, y = risks, on = c(keys, "movement"), verbose = 0L)
+  grid <- collapse::join(
+    x = grid,
+    y = risks,
+    on = c(keys, "movement"),
+    verbose = 0L
+  )
   grid <- collapse::join(x = grid, y = rows, on = "movement", verbose = 0L)
   collapse::get_vars(
     grid,
@@ -807,7 +817,12 @@ eval_reclassification <- function(
     left = collapse::funique(collapse::get_vars(members, keys)),
     right = data.table::data.table(movement = rows$movement)
   )
-  grid <- collapse::join(x = grid, y = ids, on = c(keys, "movement"), verbose = 0L)
+  grid <- collapse::join(
+    x = grid,
+    y = ids,
+    on = c(keys, "movement"),
+    verbose = 0L
+  )
 
   data.table::rbindlist(lapply(seq_len(collapse::fnrow(grid)), function(k) {
     id <- grid$id[k]
@@ -891,7 +906,15 @@ eval_reclassification <- function(
   )
   rows <- collapse::funique(people$row)
   if (max(rows) > collapse::fnrow(data)) {
-    cli::cli_abort(wrong, call = call)
+    n_data <- .count(collapse::fnrow(data))
+    last_row <- .count(max(rows))
+    cli::cli_abort(
+      c(
+        wrong,
+        "*" = "{.arg data} has {n_data} rows, but {.arg x} holds people up to row {last_row}."
+      ),
+      call = call
+    )
   }
   value <- tryCatch(
     eval(
@@ -899,11 +922,11 @@ eval_reclassification <- function(
       envir = as.data.frame(data),
       enclos = asNamespace("survival")
     ),
-    error = function(error) NULL
+    error = function(error) {
+      reason <- conditionMessage(error)
+      cli::cli_abort(c(wrong, x = "{reason}"), call = call)
+    }
   )
-  if (is.null(value)) {
-    cli::cli_abort(wrong, call = call)
-  }
   first <- collapse::fmatch(rows, people$row)
   agrees <- if (is.null(people$time)) {
     observed <- as.integer(as.character(value[rows]) == event)
@@ -919,7 +942,6 @@ eval_reclassification <- function(
     cli::cli_abort(wrong, call = call)
   }
 }
-
 .competing_status <- function(
   people,
   status,
